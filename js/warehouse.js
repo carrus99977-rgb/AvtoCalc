@@ -180,20 +180,26 @@ function togExp(id){S.carReceipts={};S.expandedCar=S.expandedCar===id?null:id;S.
 if(S.editingCarId!==id)S.editingCarId=null;render()}
 function togHist(){S.histOpen=!S.histOpen;render()}
 
-// ===== МАССОВОЕ ПРИМЕНЕНИЕ РЫНОЧНОГО КУРСА (стоки + прикидки) =====
-// Перебивает курс ВСЕХ валютных позиций выбранных машин на рыночный (Камкомбанк, можно поправить) —
-// себестоимость пересчитывается. С подтверждением и отменой (снимок машин).
-// scope: "stock" (склад) или "estimate" (прикидки) — курс применяем раздельно, не смешивая
-function raCars(scope){return S.warehouse.filter(c=>scope?c.status===scope:(c.status==="stock"||c.status==="estimate"))}
-const raR4=x=>String(Math.round(x*1e4)/1e4); // курс рынка → 4 знака (как applyMarket)
-function openRateApply(scope){scope=scope==="estimate"?"estimate":"stock";const cars=raCars(scope).filter(c=>priced(c)&&whMatch(c)&&c.entries.some(e=>e.currency!=="RUB"));
-if(!cars.length){alert("Нет расходов в валюте для пересчёта");return}
+// Панель курса. Склад и путь — просмотр, сохранение доступно только прикидкам.
+const raR4=x=>String(Math.round(x*1e4)/1e4);
+function openRateApply(scope){
+const view=scope==="transit"?"transit":"stock";
+scope=scope==="estimate"?"estimate":"stock";
+const cars=scope==="stock"?impactCars().filter(priced):
+  S.warehouse.filter(c=>c.status==="estimate"&&priced(c)&&whMatch(c)&&c.entries.some(e=>e.currency!=="RUB"));
+if(!cars.length){alert(scope==="stock"?"Проверьте суммы и курсы в карточках":"Нет расходов в валюте для пересчёта");return}
 // Карточки склада здесь доступны только для просмотра. Для прикидок не сбрасываем открытую правку.
 if(scope==="estimate"&&(S.sellingCarId||S.editingCarId||S.clientQuote?.dirty)){alert("Завершите редактирование карточки перед пересчётом.");return}
 S.listBuilder=null;
 const mk=marketRates();
-S.rateApply={scope,source:{USD:mk?.usd?"Рынок":"Калькулятор",EUR:mk?.eur?"Рынок":"Калькулятор"},rates:{USD:mk&&mk.usd>0?raR4(mk.usd):(numStr(S.rates.USD)||""),EUR:mk&&mk.eur>0?raR4(mk.eur):(numStr(S.rates.EUR)||"")},
-items:cars.map(c=>({id:c.id,off:false}))};
+const source={},rates={};
+for(const code of ["USD","EUR"]){
+  const value=mk?.[code.toLowerCase()];
+  const usdt=scope==="stock"&&code==="USD"&&S.rateSources?.USD?.startsWith("USDT");
+  source[code]=value?"Рынок":"Калькулятор";
+  rates[code]=value?raR4(value):usdt?"":numStr(S.rates[code]);
+}
+S.rateApply={scope,view,source,rates,marketTime:mk?.ts,bases:new Map(),items:cars.map(c=>({id:c.id,off:false}))};
 render();
 // рынок не прогрет — тянем в фоне; НЕ перетираем, если пользователь уже печатает в поле (как prefetchRates)
 const panel=S.rateApply;
@@ -202,18 +208,24 @@ if(m&&m.usd>0&&S.rateApply===panel&&!panel.dirty&&!screenLocked()){const a=docum
 if(!busy){setPanelRates(panel,m)}}}).catch(()=>{});
 setTimeout(()=>document.getElementById("rate-apply")?.scrollIntoView({behavior:"smooth",block:"start"}),100)}
 function setPanelRates(panel,m){
+  panel.marketTime=m.ts;
   for(const key of ["USD","EUR"]){
     const value=m[key.toLowerCase()];
     if(value>0){panel.rates[key]=raR4(value);panel.source[key]="Рынок"}
+    else if(panel.source[key]==="Рынок")panel.source[key]="Прошлый курс"
   }
   render()
 }
 function closeRateApply(){S.rateApply=null;render()}
 function raRefresh(){if(!S.rateApply)return;
 const panel=S.rateApply,rev=panel.dirty;
+const btn=document.getElementById("ra-refresh");
+if(btn){btn.disabled=true;btn.textContent="Обновляю…"}
 loadMarketShared().then(()=>{if(panel!==S.rateApply||panel.dirty!==rev||screenLocked())return;const m=marketRates();
 if(m&&m.usd>0&&S.rateApply){setPanelRates(panel,m)}
-else alert("Рыночный курс недоступен — попробуйте позже или впишите вручную")}).catch(()=>alert("Не удалось получить рыночный курс"))}
+else alert("Рыночный курс недоступен — попробуйте позже или впишите вручную")}).catch(()=>{
+  if(panel===S.rateApply&&panel.dirty===rev&&!screenLocked())alert("Курс не обновился. Проверьте сеть или введите курс вручную.")
+}).finally(()=>{if(btn){btn.disabled=false;btn.textContent="Обновить курс"}})}
 function raToggle(id,on){const it=S.rateApply&&S.rateApply.items.find(x=>x.id===id);if(it){it.off=!on;render()}}
 function raAll(on){if(!S.rateApply)return;S.rateApply.items.forEach(it=>it.off=!on);render()}
 // себестоимость машины при курсах из панели: валютная позиция — по панели (если задан), иначе прежний курс
@@ -227,13 +239,15 @@ function raPr(){const r={};const u=inputRate(S.rateApply.rates.USD),e=inputRate(
 function panelSource(panel,code){
   const value=panel.rates[code];
   if(!String(value).trim())return "Курс прежний";
-  return inputRate(value)>0?panel.source[code]:"Проверьте курс"
+  if(!(inputRate(value)>0))return "Проверьте курс";
+  if(panel.scope==="stock"&&panel.source[code]==="Рынок"&&panel.marketTime)return "Рынок · "+rateStamp(panel.marketTime);
+  return panel.source[code]
 }
-function costAtRateHTML(car,pr,estimate){
+function estimateCostHTML(car,pr){
   const current=carCost(car),changed=raWillApply(car,pr);
   const projected=changed?raNewCost(car):current;
   const delta=roundPrice(roundPrice(projected)-roundPrice(current));
-  return `<span>${estimate?"В прикидке":"По оплатам"}<b>${fmt(current)} ₽</b></span>
+  return `<span>В прикидке<b>${fmt(current)} ₽</b></span>
     <span>По новому курсу<b>${fmt(projected)} ₽</b></span>
     <span>Разница<b class="${delta>0?"loss":delta<0?"gain":""}">${signedMoney(delta)}</b></span>`
 }
@@ -243,12 +257,13 @@ function rRateApplyPv(code){
   ra.source[code]="Вручную";
   const label=document.getElementById("ra-source-"+code);
   if(label)label.textContent=panelSource(ra,code);
+  if(ra.scope==="stock"){updateImpact();return}
   const pr=raPr();let count=0;
   for(const it of ra.items){
     const car=S.warehouse.find(c=>c.id===it.id);if(!car)continue;
     if(!it.off&&raWillApply(car,pr))count++;
     const line=document.getElementById("ra-cost-"+it.id);
-    if(line)line.innerHTML=costAtRateHTML(car,pr,ra.scope==="estimate")
+    if(line)line.innerHTML=estimateCostHTML(car,pr)
   }
   const tally=document.getElementById("ra-count");if(tally)tally.textContent=count
 }
@@ -286,32 +301,35 @@ const applied=undo.map(s=>sel.find(c=>c.id===s.id)),versions=applied.map(c=>c.up
 showToast("Курс применён к "+undo.length+" маш.","Отменить",()=>{
 if(applied.some((c,i)=>c.updatedAt!==versions[i])){alert("После переоценки данные изменились. Проверьте прикидки.");return}
 if(commitCards(applied,(c,i)=>Object.assign(c,undo[i])))render()})})}
+function rateFieldsHTML(codes){
+  const ra=S.rateApply;
+  return `<div class="scenario-fields">
+    ${codes.map(code=>`<label>₽ за 1 ${code}
+      <input class="edit-input" type="text" inputmode="decimal" maxlength="24" aria-label="Новый курс ${code}" placeholder="Как в карточке" value="${esc(ra.rates[code])}" oninput="S.rateApply.rates['${code}']=this.value;rRateApplyPv('${code}')">
+      <small id="ra-source-${code}">${panelSource(ra,code)}</small></label>`).join("")}
+    <button id="ra-refresh" onclick="raRefresh()">Обновить курс</button></div>`
+}
 function rateApplyHTML(forScope){
   const ra=S.rateApply;if(!ra||forScope&&forScope!==ra.scope)return "";
-  const estimate=ra.scope==="estimate",pr=raPr();
-  const cars=new Map(raCars(ra.scope).map(c=>[c.id,c]));
+  if(ra.scope==="stock")return impactHTML();
+  const pr=raPr(),cars=new Map(S.warehouse.filter(c=>c.status==="estimate").map(c=>[c.id,c]));
   const items=ra.items.filter(it=>cars.has(it.id));
   const active=items.filter(it=>!it.off&&raWillApply(cars.get(it.id),pr)).length;
   const codes=["USD","EUR"].filter(code=>items.some(it=>cars.get(it.id).entries.some(e=>e.currency===code)));
   return `<section class="stock-panel" id="rate-apply">
-    <div class="bill-head"><h3>${estimate?"Пересчёт прикидок":"Влияние курса на себестоимость"}</h3>
+    <div class="bill-head"><h3>Пересчёт прикидок</h3>
       <button onclick="closeRateApply()">Закрыть</button></div>
-    <p>${estimate?"Пересчёт затронет только отмеченные прикидки.":"Измените курс, чтобы узнать, сколько стоила бы та же покупка. Суммы в карточках останутся прежними."}</p>
-    <div class="scenario-fields">
-    ${codes.map(code=>`<label>₽ за 1 ${code}
-      <input class="edit-input" type="text" inputmode="decimal" maxlength="24" aria-label="Новый курс ${code}" placeholder="Как в карточке" value="${esc(ra.rates[code])}" oninput="S.rateApply.rates['${code}']=this.value;rRateApplyPv('${code}')">
-      <small id="ra-source-${code}">${panelSource(ra,code)}</small></label>`).join("")}
-    <button onclick="raRefresh()">Обновить курс</button></div>
-    ${estimate&&items.length>1?`<div class="tools"><button onclick="raAll(true)">Выбрать все</button><button onclick="raAll(false)">Снять выбор</button></div>`:""}
+    <p>Пересчёт затронет только отмеченные прикидки.</p>
+    ${rateFieldsHTML(codes)}
+    ${items.length>1?`<div class="tools"><button onclick="raAll(true)">Выбрать все</button><button onclick="raAll(false)">Снять выбор</button></div>`:""}
     ${items.map(it=>{
       const car=cars.get(it.id);
-      const name=`<strong>${esc(car.name)}</strong>`;
       return `<div class="scenario-row">
-        ${estimate?`<label class="tool-check"><input type="checkbox" ${it.off?"":"checked"} onchange="raToggle('${esc(car.id)}',this.checked)">${name}</label>`:name}
-        <div class="card-money" id="ra-cost-${esc(car.id)}">${costAtRateHTML(car,pr,estimate)}</div>
+        <label class="tool-check"><input type="checkbox" ${it.off?"":"checked"} onchange="raToggle('${esc(car.id)}',this.checked)"><strong>${esc(car.name)}</strong></label>
+        <div class="card-money" id="ra-cost-${esc(car.id)}">${estimateCostHTML(car,pr)}</div>
       </div>`
     }).join("")}
-    ${estimate?`<button class="solid" onclick="raApply()">Пересчитать прикидки (<span id="ra-count">${active}</span>)</button>`:""}
+    <button class="solid" onclick="raApply()">Пересчитать прикидки (<span id="ra-count">${active}</span>)</button>
   </section>`
 }
 function cpToCalc(id){const car=S.warehouse.find(c=>c.id===id);if(!car)return;
@@ -569,9 +587,9 @@ function whHTML(){
   if(stk.length)h+=`<div class="stock-tools">
     <select aria-label="Сортировка склада" onchange="S.whSort=this.value;document.getElementById('wh-list').innerHTML=stockListHTML()">
     ${[["new","Сначала новые"],["old","Дольше на складе"],["exp","Дороже"],["cheap","Дешевле"]].map(([k,l])=>`<option value="${k}" ${S.whSort===k?"selected":""}>${l}</option>`).join("")}</select>
-    ${stk.some(c=>priced(c)&&c.entries.some(e=>e.currency!=="RUB"))?`<button aria-expanded="${S.rateApply?.scope==="stock"}" onclick="S.rateApply?.scope==='stock'?closeRateApply():openRateApply('stock')">Влияние курса</button>`:""}
+    ${stk.some(priced)?impactButton():""}
     <button aria-expanded="${!!S.listBuilder}" onclick="S.listBuilder?closeListBuilder():openListBuilder()">Список для клиента</button></div>`;
-  h+=listBuilderHTML()+rateApplyHTML("stock");
+  h+=listBuilderHTML()+(S.rateApply?.view==="transit"&&S.warehouse.some(c=>c.status==="transit"&&whMatch(c))?"":rateApplyHTML("stock"));
   return h+`<div id="wh-list">${!stk.length&&S.whSearch.trim()?"":stockListHTML()}</div></section>`
 }
 function estHTML(){
@@ -587,7 +605,9 @@ function transitHTML(){
   if(!tr.length)return "";
   const cost=tr.filter(priced).reduce((s,c)=>s+carCost(c),0);
   return `<section id="transit-section"><div class="group-title"><h3>В пути · ${tr.length}</h3>
-  <span>Вложено <b>${fmt(cost)} ₽</b></span></div>${tr.map(carCardHTML).join("")}</section>`
+  <span>Вложено <b>${fmt(cost)} ₽</b></span></div>
+  ${tr.some(priced)?`<div class="stock-tools">${impactButton("transit")}</div>`:""}
+  ${S.rateApply?.view==="transit"?rateApplyHTML("stock"):""}${tr.map(carCardHTML).join("")}</section>`
 }
 function soldHTML(){
   const sold=S.warehouse.filter(c=>c.status==="sold"&&whMatch(c));

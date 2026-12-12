@@ -78,7 +78,7 @@ function applyCbrData(data,showDate){
 }
 function marketRates(){
   if(!_mkCache||Date.now()-_mkCache.fetchedAt>RATES_TTL)return null;
-  return {usd:_mkCache.usd,eur:_mkCache.eur||0}
+  return {usd:_mkCache.usd,eur:_mkCache.eur||0,ts:_mkCache.ts}
 }
 function loadMarketShared(){
   return sharedRate("market",async()=>{

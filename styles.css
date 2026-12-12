@@ -665,6 +665,36 @@ input[data-money]{font-variant-numeric:tabular-nums;letter-spacing:0;text-align:
   .offer-money input[data-money]{flex:1 0 145px}
 }
 
+/* Сценарий курса. Формы в раскрытой строке остаются на месте во время ввода. */
+.impact .bill-head h3{font-size:20px}
+.impact-total{margin:16px 0 12px;padding:15px 16px 12px;background:var(--card2);border-radius:12px}
+.impact-total strong{font-weight:600;color:var(--t0);font-size:16px}
+.impact-total .card-money{margin:12px 0;border-bottom:1px solid var(--br);padding-bottom:14px}
+.impact-group,.impact-head,.impact-details label{
+  display:flex;align-items:baseline;justify-content:space-between;gap:6px 12px;flex-wrap:wrap}
+.impact-group,.impact-head,.impact-details,.impact-profit{font-size:13px;color:var(--t2)}
+.impact-group{padding:3px 0}
+.impact-group b{font-size:14px;font-weight:600}
+.impact-old{font-size:12px;color:var(--t2);margin:5px 0 12px}
+.impact-row .wh-rate-chip{color:var(--t2);font-weight:400}
+.impact-row .impact-profit{margin-top:12px}
+.impact-profit b{font-size:17px;font-weight:600}
+.impact-details summary{cursor:pointer;color:var(--gold);padding:11px 0 9px;width:fit-content}
+.impact-details label{max-width:380px;margin-top:8px;align-items:center}
+.impact-details input{min-height:44px;width:135px}
+.impact-details:not([open]){margin-bottom:-7px}
+@media(max-width:720px){
+  .impact-total{padding:12px}
+  .impact .scenario-fields label{flex:1 1 40%}
+  .impact .scenario-fields small{font-size:12px}
+  .impact-head strong{flex-basis:100%}
+  .impact-details summary{padding-block:13px}
+  .impact-row .impact-profit{border-top:1px dashed var(--br);padding-top:10px}
+  .impact-profit b{font-size:16px}
+  .impact-total .card-money{gap:9px}
+}
+
+
 /* Смета клиенту */
 #quote-form{max-width:560px;padding:16px}
 #quote-form .quote-preview{font-size:13px;margin:10px 0}
