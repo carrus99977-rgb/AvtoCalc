@@ -17,7 +17,7 @@ function clr(){vibrate(8);S.display="0";rDisp()}
 function bsp(){vibrate(8);S.display=S.display.length<=1?"0":S.display.slice(0,-1);rDisp()}
 function tri(n){if(S.display!=="0")digit(n)}
 function curClick(cid){vibrate(14);const a=money(S.display);if(!(a>0)){alert(MONEY_HINT);return}
-if(cid!=="RUB"&&!(parseNum(S.rates[cid])>0)){alert("Введите курс "+cid+"/₽ — он зафиксируется за позицией");return}
+if(cid!=="RUB"&&!(inputRate(S.rates[cid])>0)){alert("Введите курс "+cid+"/₽ — он зафиксируется за позицией");return}
 const cat=CATS[S.curCat];
 // фиксируем курс на момент добавления позиции (каноничный, с точкой)
 const rate=cid==="RUB"?"":numStr(S.rates[cid]);
@@ -33,12 +33,12 @@ S.editRate=e.rate||(e.currency==="RUB"?"":S.rates[e.currency]||"");render()}
 function cancelEdit(){S.editingEntry=null;render()}
 function saveEdit(i){const v=money(S.editValue)||0;if(v<=0){alert(MONEY_HINT);return}
 // не-RUB без курса не сохраняем — иначе позиция молча станет 0 ₽ (как и при добавлении через curClick)
-if(S.editCurr!=="RUB"&&!(parseNum(S.editRate)>0)){alert("Введите курс "+S.editCurr+"/₽ — иначе позиция будет 0 ₽");return}
+if(S.editCurr!=="RUB"&&!(inputRate(S.editRate)>0)){alert("Введите курс "+S.editCurr+"/₽ — иначе позиция будет 0 ₽");return}
 if(S.entries[i].currency!==S.editCurr||numStr(S.entries[i].rate)!==numStr(S.editRate))S.entries[i].source=S.editCurr==="RUB"?"":"Вручную";
 S.entries[i].amount=v;S.entries[i].currency=S.editCurr;
 S.entries[i].rate=S.editCurr==="RUB"?"":numStr(S.editRate||"");
 S.editingEntry=null;S.showReceipt=false;S.receiptImage=null;saveDraft();render()}
-function printR(){S.showReceipt=true;S.receiptImage=null;render();
+function printR(){const pd=pCalc(totR(S.entries,S.rates));if(pd.invalid||pd.noRate){alert("Проверьте цену и курс продажи");return}S.showReceipt=true;S.receiptImage=null;render();
 setTimeout(()=>document.getElementById("receipt-section")?.scrollIntoView({behavior:"smooth"}),100)}
 function rDisp(){saveDraft();const el=document.getElementById("calc-display");if(!el)return render();
 const l=S.display.length;el.style.fontSize=(l>12?24:l>8?30:36)+"px";el.textContent=displayAmount()}
@@ -55,8 +55,8 @@ function pCalc(cost){
 const manual=!!String(S.sellPrice??"").trim(),rawSell=money(S.sellPrice)||0;
 const invalid=manual&&!(rawSell>0);
 // цена введена в валюте, но курса этой валюты нет → toR даст 0 и цена молча потеряется. Флажок для UI.
-const noRate=rawSell>0&&S.sellCurrency!=="RUB"&&!(parseNum(S.rates[S.sellCurrency])>0);
-let sell=toR(rawSell,S.sellCurrency,S.rates),byMarkup=false;
+const noRate=rawSell>0&&S.sellCurrency!=="RUB"&&!(inputRate(S.rates[S.sellCurrency])>0);
+let sell=noRate?0:toR(rawSell,S.sellCurrency,S.rates),byMarkup=false;
 if(!manual){const p=tgtPct();if(p!=null&&cost>0){sell=cost*(1+p/100);byMarkup=true}}
 const pr=sell-cost;
 return{cost,sell,profit:pr,markup:cost>0?(pr/cost)*100:0,margin:sell>0?(pr/sell)*100:0,byMarkup,noRate,invalid}}
@@ -70,7 +70,7 @@ if(tgtPct()==null)return `<span style="color:var(--t5)">введи %</span>`;
 if(!(cost>0))return `<span style="color:var(--t5)">нет себестоимости</span>`;
 const v=targetPrice(cost);
 let s=fmt(v)+" ₽";
-if(S.sellCurrency!=="RUB"){const r=parseNum(S.rates[S.sellCurrency]);
+if(S.sellCurrency!=="RUB"){const r=inputRate(S.rates[S.sellCurrency]);
 if(r>0)s+=` ≈ ${fmt(v/r)} ${curInfo(S.sellCurrency).symbol}`}
 return s}
 function rTarget(){const el=document.getElementById("tgt-out");
@@ -81,7 +81,7 @@ const cost=totR(S.entries,S.rates);
 if(!(cost>0)){alert("Себестоимость 0 ₽ — проверьте курсы позиций");return}
 const v=targetPrice(cost);
 let price=v;
-if(S.sellCurrency!=="RUB"){const r=parseNum(S.rates[S.sellCurrency]);
+if(S.sellCurrency!=="RUB"){const r=inputRate(S.rates[S.sellCurrency]);
 if(!(r>0)){alert("Нет курса "+S.sellCurrency+" — введите курс или выберите ₽");return}
 price=v/r}
 S.sellPrice=String(roundPrice(price));saveDraft();render()}
@@ -93,7 +93,7 @@ let _recalcSkip="";
 function offerRecalc(){
 if(S.confirmAction||!S.entries.length)return;
 const sym={USD:"$",EUR:"€"};const ch=[];
-Object.keys(S.rates).forEach(c=>{const nr=numStr(S.rates[c]);if(!(parseNum(nr)>0))return;
+Object.keys(S.rates).forEach(c=>{const nr=numStr(S.rates[c]);if(!(inputRate(S.rates[c])>0))return;
 const olds=[];S.entries.forEach(e=>{if(e.currency===c&&e.rate&&numStr(e.rate)!==nr&&!olds.includes(numStr(e.rate)))olds.push(numStr(e.rate))});
 if(olds.length)ch.push({c,nr,olds})});
 if(!ch.length)return;
@@ -190,7 +190,7 @@ ${S.showCarInfo?`<div class="coll-body">
 ${S.showSettings?`<div class="coll-body">
 <div class="rates-row" style="flex-wrap:wrap">
 ${S.activeCur.map(c=>`<div style="flex:1 1 40%;min-width:120px"><label class="rate-label ${curInfo(c).cls}">${curInfo(c).symbol} ${c} / ₽</label>
-<input type="text" inputmode="decimal" maxlength="16" class="rate-input ${curInfo(c).cls}" value="${esc(S.rates[c]||"")}" oninput="manualRate('${c}',this.value)" onchange="render();offerRecalc()"></div>`).join("")}
+<input type="text" inputmode="decimal" maxlength="32" class="rate-input ${curInfo(c).cls}" placeholder="Введите курс" value="${esc(S.rates[c]||"")}" oninput="manualRate('${c}',this.value)" onchange="render();offerRecalc()"></div>`).join("")}
 </div>
 <div class="cur-chips">
 ${Object.keys(CUR).filter(c=>c!=="RUB").map(c=>`<div class="cur-chip ${S.activeCur.includes(c)?"active":""}" onclick="togCur('${c}')">${CUR[c].symbol} ${c} · ${CUR[c].label}</div>`).join("")}</div>
@@ -216,7 +216,7 @@ ${[1,2,3].map(d=>`<div class="btn-calc" onclick="digit('${d}')">${d}</div>`).joi
 <div class="btn-calc triple" onclick="tri('000')">000</div>
 <div class="btn-calc triple" onclick="tri('00')">00</div>
 <div class="btn-calc" onclick="digit('.')">,</div>
-<div class="btn-calc" onclick="pasteMoney()" title="Вставить сумму">↳</div></div>
+<div class="btn-calc" onclick="pasteMoney()" style="font-size:12px" title="Вставить сумму">Вставить</div></div>
 <div class="currency-row">
 ${[...S.activeCur,"RUB"].map(c=>`<div class="btn-currency ${CUR[c].cls}" onclick="curClick('${c}')">${CUR[c].symbol} ${CUR[c].label}</div>`).join("")}</div></div>`;
 
@@ -227,12 +227,12 @@ if(S.editingEntry===i){
 h+=`<div class="entry-edit-form">
 <div style="color:var(--t3);font-size:10px;margin-bottom:6px">${esc(e.icon)} ${esc(e.label)} — редактирование</div>
 <label class="edit-lbl">СУММА</label>
-<input type="text" inputmode="decimal" maxlength="16" class="entry-edit-input" value="${esc(S.editValue)}" oninput="S.editValue=this.value">
+<input type="text" inputmode="decimal" maxlength="32" class="entry-edit-input" value="${esc(S.editValue)}" oninput="S.editValue=this.value">
 <div class="profit-curr-row" style="margin-bottom:8px">
 ${[...new Set(["RUB",...S.activeCur,S.editCurr])].map(c=>`<div class="pcb ${S.editCurr===c?"a-"+curInfo(c).cls:""}"
 onclick="S.editCurr='${esc(c)}';S.editRate=S.rates['${esc(c)}']||'';render()">${curInfo(c).symbol} ${esc(c)}</div>`).join("")}</div>
 ${S.editCurr!=="RUB"?`<label class="edit-lbl">КУРС ${curInfo(S.editCurr).symbol}/₽ (на дату оплаты)</label>
-<input type="text" inputmode="decimal" maxlength="16" class="entry-edit-input" value="${esc(S.editRate)}" oninput="S.editRate=this.value">`:""}
+<input type="text" inputmode="decimal" maxlength="32" class="entry-edit-input" value="${esc(S.editRate)}" oninput="S.editRate=this.value">`:""}
 <div style="display:flex;gap:8px">
 <div class="btn-action btn-green" style="flex:1;margin:0;padding:10px 0;font-size:11px" onclick="saveEdit(${i})">✅ СОХРАНИТЬ</div>
 <div class="btn-action btn-outline" style="flex:0 0 auto;margin:0;padding:10px 16px;font-size:11px" onclick="cancelEdit()">✕</div></div></div>`;
@@ -257,7 +257,7 @@ h+=`<div class="profit-box"><div class="coll-header" onclick="S.showProfit=!S.sh
 <span>📊 Расчёт прибыли</span><span class="coll-arrow" style="transform:rotate(${S.showProfit?180:0}deg)">▾</span></div>
 ${S.showProfit?`<div class="profit-body">
 <div class="profit-input-group"><label>💰 Продажа</label>
-<input type="text" inputmode="decimal" maxlength="16" class="profit-input" placeholder="0" value="${esc(S.sellPrice)}" oninput="S.sellPrice=this.value;saveDraft();rProfit();rReceipt()"></div>
+<input type="text" inputmode="decimal" maxlength="32" class="profit-input" placeholder="0" value="${esc(S.sellPrice)}" oninput="S.sellPrice=this.value;saveDraft();rProfit();rReceipt()"></div>
 <div class="profit-curr-row">
 ${[...new Set(["RUB",...S.activeCur,S.sellCurrency])].map(c=>`<div class="pcb ${S.sellCurrency===c?"a-"+curInfo(c).cls:""}" onclick="chooseSaleCurrency('${esc(c)}')">${curInfo(c).symbol} ${esc(c)}</div>`).join("")}</div>
 <div class="target-row">

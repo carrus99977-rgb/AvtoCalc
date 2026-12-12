@@ -11,7 +11,8 @@ const CUR={
 RUB:{symbol:"₽",cls:"rub",label:"РУБЛЬ",cbr:null},
 EUR:{symbol:"€",cls:"eur",label:"ЕВРО",cbr:"EUR"},
 USD:{symbol:"$",cls:"usd",label:"ДОЛЛАР",cbr:"USD"}};
-const DEFAULT_RATES={EUR:"83",USD:"72"};
+// Без справочных значений при первом открытии. Не выдаём пример за курс сделки.
+const DEFAULT_RATES={EUR:"",USD:""};
 const DEFAULT_ACTIVE=["EUR","USD"];
 
 let S={carName:"",rates:{...DEFAULT_RATES},activeCur:[...DEFAULT_ACTIVE],entries:[],curCat:0,display:"0",
@@ -39,18 +40,23 @@ alert("Не удалось записать "+name+". Не закрывайте 
 const banner=document.getElementById("save-warning");
 if(banner)banner.textContent=storageErrors.size?"Не сохранено на устройстве — "+[...storageErrors].join(", "):"";
 return ok}
-let _whBlockOverwrite=false,_whSaveWarned=false;
+let _whBlockOverwrite=false;
 function loadAll(){
 try{const w=localStorage.getItem("autoCalc_wh");if(w){const arr=JSON.parse(w);
-S.warehouse=(Array.isArray(arr)?arr:[]).map(normalizeCar).filter(Boolean)}}
+if(!Array.isArray(arr))throw Error();
+const clean=arr.map(normalizeCar);
+if(clean.some((c,i)=>!c||c.entries.length!==arr[i].entries.length)||new Set(clean.map(c=>c.id)).size!==clean.length)throw Error();
+S.warehouse=clean}}
 catch(e){
 // весь blob не распарсился (повреждён): НЕ молчим и НЕ даём следующему saveWH() затереть сырые
 // данные пустым []. Сохраняем сырую копию один раз и предупреждаем — есть шанс на восстановление.
-let backedUp=false;
-try{if(localStorage.getItem("autoCalc_wh_corrupt"))backedUp=true;
-else{const raw=localStorage.getItem("autoCalc_wh");if(raw){localStorage.setItem("autoCalc_wh_corrupt",raw);backedUp=true}else backedUp=true}}catch(_){}
-if(!backedUp)_whBlockOverwrite=true; // резерв не записался (напр. память переполнена) → не даём saveWH затереть сырьё
-setTimeout(()=>{try{alert("Не удалось прочитать сохранённый склад — данные повреждены. Сырая копия сохранена в резерв. Не делайте новых изменений и экспорта до восстановления.")}catch(_){}},0)}
+_whBlockOverwrite=true;
+try{
+const raw=localStorage.getItem("autoCalc_wh");
+if(raw&&!localStorage.getItem("autoCalc_wh_corrupt"))localStorage.setItem("autoCalc_wh_corrupt",raw)
+}catch(_){}
+storageState("склад",false);
+setTimeout(()=>{try{alert("Не удалось прочитать сохранённый склад — данные повреждены. Исходная копия защищена от перезаписи. Не делайте новых изменений и экспорта до восстановления.")}catch(_){}},0)}
 try{const d=localStorage.getItem("autoCalc_draft");if(d){const dd=JSON.parse(d);
 S.carName=String(dd.carName||"");S.display=/^\d{1,13}(?:\.\d{0,2})?$/.test(dd.display)?String(dd.display):"0";
 S.rateSources=cleanSources(dd.rateSources);
@@ -127,7 +133,19 @@ if(!/^\d+(?:[,.]\d{1,2})?$/.test(s))return NaN;
 const n=Number(s.replace(",","."));
 return n<=1e12?n:NaN}
 function parseRub(v){return money(v)}
-function roundPrice(v){return Number(Math.round(Number(v+"e2"))+"e-2")||Number(v.toFixed(2))}
+// Округление на границе отображения, одинаковое для экрана, выгрузки и предложения.
+const priceFormatter=new Intl.NumberFormat("en-US",{useGrouping:false,maximumFractionDigits:2});
+function roundPrice(v){return Number(priceFormatter.format(v))}
+function inputRate(raw){
+const s=String(raw??"").trim();
+if(!/^\d+(?:[.,]\d{1,8})?$/.test(s))return NaN;
+const n=parseNum(s);
+return n>0?n:NaN}
+function validSurcharge(fields){
+if((String(fields.add||"").trim()&&!(money(fields.add)>=0))||
+   (String(fields.pct||"").trim()&&!(lbNum(fields.pct)>-100))){
+alert("Проверьте наценку и дополнительную сумму. "+MONEY_HINT);return false}
+return true}
 function cleanSources(raw){
 const r={};for(const c of ["USD","EUR"])if(typeof raw?.[c]==="string")r[c]=raw[c].slice(0,100);return r}
 function rateSource(c){return c==="RUB"?"":(S.rateSources?.[c]||"Вручную")}

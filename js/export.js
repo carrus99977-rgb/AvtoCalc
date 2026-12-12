@@ -60,7 +60,8 @@ function lbNum(v){return parseNum(String(v??"").trim().replace(/^\+/,"").replace
 // наценка ко всем машинам с ценой: себестоимость × (1+%) + добавка, округление до 10 тыс ₽.
 // достаточно ЛЮБОГО одного поля: только %, только ₽ сверху — или оба сразу
 function lbApply(){const lb=S.listBuilder;if(!lb)return;
-const p=lbNum(lb.pct),a=parseRub(lb.add); // % допускает дробь; +₽ — целые рубли («200,000»=200000)
+const p=lbNum(lb.pct),a=parseRub(lb.add);
+if(!validSurcharge(lb))return;
 const hasP=isFinite(p)&&p>-100,hasA=isFinite(a)&&a>0;
 if(!hasP&&!hasA){alert("Введите наценку: % (например 15) или сумму сверху в ₽ (например 200000) — достаточно одного из двух");return}
 lb.items.forEach(it=>{if(it.off||it.onRequest)return;
@@ -77,6 +78,9 @@ const inc=lb.items.filter(it=>!it.off); // в список идут только
 if(!inc.length){alert("Отметьте хотя бы одну машину для списка");return}
 let t="🚗 МАШИНЫ В НАЛИЧИИ ("+new Date().toLocaleDateString("ru-RU")+"):\n";
 for(const it of inc){
+const current=S.warehouse.find(c=>c.id===it.id);
+if(!current||current.updatedAt!==it.version||current.status!=="stock"||!whMatch(current)){
+alert("Список изменился. Откройте его заново.");return}
 const p=parseRub(it.price);
 if(!it.onRequest&&!(p>0)){alert("У «"+it.name+"» нет цены — введите или поставьте ПО ЗАПРОСУ");return}
 t+="• "+it.name+(it.onRequest?" — цена по запросу":" — "+fmt(p)+" ₽")+"\n";
@@ -122,7 +126,7 @@ let h=`<div class="coll-box" id="list-builder"><div class="coll-header" style="c
 <div class="bulk-rate-field"><label class="edit-lbl">НАЦЕНКА %</label>
 <input type="text" inputmode="decimal" maxlength="8" class="edit-input" placeholder="15" value="${esc(lb.pct)}" oninput="S.listBuilder.pct=this.value"></div>
 <div class="bulk-rate-field"><label class="edit-lbl">+ ₽ СВЕРХУ</label>
-<input type="text" inputmode="decimal" maxlength="16" class="edit-input" placeholder="0" value="${esc(lb.add)}" oninput="S.listBuilder.add=this.value"></div>
+<input type="text" inputmode="decimal" maxlength="32" class="edit-input" placeholder="0" value="${esc(lb.add)}" oninput="S.listBuilder.add=this.value"></div>
 <div class="bulk-apply" onclick="lbApply()">→ ВСЕМ</div></div>`;
 lb.items.forEach((it,i)=>{h+=`<div class="edit-entry-card" style="${it.off?"opacity:.45":""}">
 <div class="edit-entry-title" style="display:flex;justify-content:space-between;gap:8px;align-items:center">
@@ -133,7 +137,7 @@ ${it.off?`<div style="color:var(--t3);font-size:10px;padding:4px 0 0 26px">ск�
 :`<div class="edit-fields" style="align-items:flex-end">
 ${it.onRequest?`<div class="edit-field" style="color:var(--t3);font-size:11px;padding:10px 0">цена по запросу</div>`
 :`<div class="edit-field"><label class="edit-lbl">ЦЕНА КЛИЕНТУ ₽</label>
-<input type="text" inputmode="decimal" maxlength="16" class="edit-input" placeholder="0" value="${esc(it.price)}" oninput="lbPrice(${i},this.value)"></div>`}
+<input type="text" inputmode="decimal" maxlength="32" class="edit-input" placeholder="0" value="${esc(it.price)}" oninput="lbPrice(${i},this.value)"></div>`}
 <div class="pcb ${it.onRequest?"a-rub":""}" style="flex:0 0 auto" onclick="lbToggle(${i})">ПО ЗАПРОСУ</div>
 </div>`}</div>`});
 h+=`<div class="backup-btn" onclick="saveListPrices()">СОХРАНИТЬ ЦЕНЫ В КАРТОЧКАХ</div>

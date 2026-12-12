@@ -54,6 +54,26 @@ manualRate("USD","90");assert.equal(rateSource("USD"),"Вручную");
 applyCbrData({Date:"2026-01-01",Valute:{USD:{Value:89.6789}}},"2026-01-02");assert(S.cbrInfo.includes("2026-01-01")&&S.cbrInfo.includes("2026-01-02"));
 console.log("Деньги, даты, импорт курсов, CSV и фильтры проверены");
 
+clean();
+assert(Number.isNaN(inputRate("9.")));assert(Number.isNaN(inputRate("9 0")));assert.equal(inputRate("90,123456"),90.123456);
+assert.equal(roundPrice(-1.005),-1.01);assert.equal(roundPrice(1.005),1.01);
+S.display="1500.50";S.carInfo.vin="EXAMPLE55555";curClick("EUR");addEstimate();const plan=S.warehouse[0];
+cpToCalc(plan.id);addToWH();assert(S.confirmAction);assert.equal(S.warehouse.length,1);hideConfirm();assert.equal(S.warehouse.length,1);
+clearCalc();confirmYes();assert.equal(S.entries.length,0);
+openRateApply("estimate");S.rateApply.rates.EUR="102,50";raApply();confirmYes();
+assert.equal(plan.entries[0].rate,"102.5");toastAction();assert.equal(plan.entries[0].rate,"100.5678");
+const uploaded={warehouse:[{...structuredClone(plan),id:"broken",rates:{},entries:[{currency:"USD",amount:12345}]},
+ {...structuredClone(plan),id:"valid"},plan]};
+callbacks.change({target:{files:[{size:1024,body:JSON.stringify(uploaded)}]}});assert(S.confirmAction);confirmYes();
+assert.equal(S.warehouse.length,2);assert(S.warehouse.some(c=>c.id==="valid"));assert(!S.warehouse.some(c=>c.id==="broken"));
+clean();S.display="42000";S.carInfo.vin="PRIVATE987";curClick("USD");S.sellPrice="15 000 000,00";addToWH();
+car=S.warehouse[0];assert.equal(car.askPrice,"15000000");car.note="SECRET-NOTE";drawn.length=0;drawClientReceiptPNG(car);
+assert(!drawn.join(" ").includes("PRIVATE987")&&!drawn.join(" ").includes("SECRET-NOTE"));
+startSell(car.id);touch(car);S.sellFormPrice="15000000";doSell(car.id);assert.equal(car.status,"stock");
+cancelSell();startSell(car.id);S.sellFormPrice="12000000,75";doSell(car.id);assert.equal(car.status,"sold");
+startEditSale(car.id);S.sellFormPrice="12000001,50";saveSaleEdit(car.id);assert.equal(carSellRub(car),12000001.5);
+console.log("Импорт, повтор VIN, прикидки, клиентский чек и изменение продажи проверены");
+
 // Тестовый транспорт. Нет сети, рабочих адресов, паролей или ключей.
 clean();S.rates.USD="90";S.display="100000";curClick("USD");S.sellPrice="15000000";addToWH();
 car=S.warehouse[0];const id=car.id;car.updatedAt="2026-01-01T09:00:00.000Z";
@@ -135,4 +155,12 @@ const originalSet=localStorage.setItem;localStorage.setItem=()=>{throw Error("qu
 assert(!saveDraft());assert(!saveQueue());assert(!saveWH());assert.equal(storageErrors.size,3);
 localStorage.setItem=originalSet;saveDraft();saveQueue();saveWH();assert.equal(storageErrors.size,0);
 console.log("Блокировка, смена владельца, черновик и переполнение памяти проверены");
+
+mutate(138000);await tick();const savedOps=JSON.stringify(CL.queue);
+CL.queue=[];CL.bases.clear();loadCloud();loadAll();assert.equal(JSON.stringify(CL.queue),savedOps);
+assert(CL.bases.has(id));await sync();assert(CL.synced);assert.equal(remote.get(id).data.entries[0].amount,138000);
+const pending=JSON.parse(store.get("autoCalc_wh"))[0];
+pending.entries[0].amount=142000;pending.updatedAt="2028-04-04T00:00:00.000Z";
+remote.set(id,row(pending));await sync();assert.equal(S.warehouse[0].entries[0].amount,142000);
+console.log("Восстановление очереди и получение новой версии проверены");
 })()`,sandbox).catch(e=>{console.error(e);process.exitCode=1});

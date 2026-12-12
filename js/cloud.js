@@ -153,7 +153,7 @@ async function cloudLogin(reg){
   const e=document.getElementById("cl-email"),p=document.getElementById("cl-pass");
   if(!e?.value.trim()||!p?.value){alert("Введите почту и пароль");return}
   if(!CL.sb){setStatus("Не удалось подключиться. Проверьте сеть и перезагрузите страницу.");return}
-  if(CL.authBusy)return;
+  if(CL.authBusy||CL.loggingOut)return;
   const sb=CL.sb,epoch=++CL.epoch;
   CL.authBusy=true;setStatus("Проверяем вход…");
   try{
@@ -181,6 +181,12 @@ alert("❌ Запрос до облака не дошёл"+(ms>14000?" (ждал
 
 // Выход: СНАЧАЛА сливаем накопленную очередь в облако текущего аккаунта (пока ещё авторизованы),
 // иначе afterAuth при входе другого аккаунта сотрёт несинхронизированные правки → потеря данных.
+function cancelCloudSetup(){
+  if(CL.owner||CL.authBusy||CL.loggingOut||CL.storageBlocked)return;
+  try{localStorage.removeItem("autoCalc_cloud")}catch(_){return}
+  CL.epoch++;CL.url="";CL.key="";CL.sb=null;CL.user=null;CL.verified=false;CL.showSetup=false;
+  render()
+}
 function cloudLogout(){
   if(screenLocked())return;
   if(CL.queue.length||CL.syncing||!CL.synced||storageErrors.size||hasDraft()){
@@ -189,13 +195,23 @@ function cloudLogout(){
   }
   showConfirm("Выйти и убрать подтверждённую копию склада с устройства? В облаке она останется.",async()=>{
     if(CL.queue.length||!CL.synced||CL.syncing||hasDraft()||storageErrors.size)return;
-    lockScreen("Выходим…");
+    CL.loggingOut=true;lockScreen("Выходим…");
     try{
       const {error}=await CL.sb.auth.signOut({scope:"local"});
       if(error)throw error;
+      // Другая вкладка могла создать черновик или очередь во время выхода.
+      const saved=JSON.parse(localStorage.getItem("autoCalc_draft")||"{}");
+      if(JSON.parse(localStorage.getItem("autoCalc_queue")||"[]").length||
+         JSON.stringify(S.warehouse)!==localStorage.getItem("autoCalc_wh")||
+         saved.entries?.length||saved.sellPrice||saved.targetMarkup||saved.carName||
+         (saved.display&&saved.display!=="0")||Object.values(saved.carInfo||{}).some(Boolean)||
+         CL.owner!==localStorage.getItem("autoCalc_owner")){
+        setStatus("Данные на устройстве изменились. Копия сохранена для владельца.");return
+      }
       for(const key of ["wh","draft","queue","bases","owner"])localStorage.removeItem("autoCalc_"+key);
       window.location.reload();
     }catch(_){setStatus("Выход не подтверждён. Экран заблокирован.")}
+    finally{CL.loggingOut=false}
   });
 }
 
@@ -240,7 +256,9 @@ function setLocal(id,car){
   const i=S.warehouse.findIndex(c=>c.id===id);
   if(i>=0){if(car)S.warehouse[i]=car;else S.warehouse.splice(i,1)}
   else if(car)S.warehouse.push(car);
-  delete S.carReceipts[id]
+  // Не оставлять устаревшие подтверждения и отмену поверх загруженной версии.
+  if(S.confirmAction){S.confirmAction=null;renderConfirm()}
+  hideToast();delete S.carReceipts[id]
 }
 async function readRows(sb,owner){
   const {data,error,count}=await sb.from("cars").select("id,data,updated_at",{count:"exact"}).eq("user_id",owner);
@@ -277,7 +295,8 @@ function syncError(err){
   return "Нет подтверждения от сервера. Повторите синхронизацию."
 }
 async function fullSync(){
-  if(!CL.sb||!CL.user||screenLocked()||_whBlockOverwrite)return;
+  if(!CL.sb||!CL.user||screenLocked())return;
+  if(_whBlockOverwrite){setStatus("Склад не прочитан. Синхронизация остановлена.");return}
   if(!navigator.onLine){setStatus("Нет сети · данные на устройстве");return}
   if(CL.syncing){CL.pendingFullSync=true;return}
   CL.syncing=true;CL.synced=false;CL.pendingFullSync=false;
@@ -411,7 +430,7 @@ inner=`<div style="color:var(--t3);font-size:10px;margin-bottom:8px">Войди 
 <div class="btn-action btn-green" style="flex:1;margin:0;font-size:11px;padding:10px 0" onclick="cloudLogin(false)">ВОЙТИ</div>
 <div class="btn-action btn-blue" style="flex:1;margin:0;font-size:11px;padding:10px 0" onclick="cloudLogin(true)">РЕГИСТРАЦИЯ</div></div>
 <div class="backup-btn" onclick="diagCloud()">🩺 ПРОВЕРИТЬ СВЯЗЬ С ОБЛАКОМ</div>
-${!CL.owner?`<button class="backup-btn" onclick="CL.showSetup=true;render()">Проверить настройки</button>`:""}`;
+${!CL.owner?`<button class="backup-btn" onclick="CL.showSetup=true;render()">Проверить настройки</button><button class="backup-btn" onclick="cancelCloudSetup()">Отменить подключение</button>`:""}`;
 }else{
 inner=`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
 <div><div style="color:var(--ok2);font-size:11px;font-weight:600">✓ ${esc((CL.user.email||""))}</div>

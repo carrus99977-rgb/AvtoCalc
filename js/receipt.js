@@ -183,6 +183,6 @@ const price=roundPrice(car.status==="sold"?carSellRub(car):(parseNum(car.askPric
 // нет цены (продажа без курса / сток без цены) — не шлём пустой чек «по запросу» и не пишем историю
 if(!(price>0)){alert("Нет цены для чека — проверьте цену/курс продажи или задайте цену клиенту");return}
 const du=drawClientReceiptPNG(car);
-// фиксируем в истории, какую цену отправили клиенту (дедуп одинаковых подряд — защита от двойного тапа)
+// фиксируем в истории, какое предложение сформировано (дедуп одинаковых подряд — защита от двойного тапа)
 if(pushQuoteHist(car,price)){touch(car);saveWH();cloudUpsert(car);render()}
 shareReceipt(du,car.name+" клиенту")}
