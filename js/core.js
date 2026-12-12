@@ -11,12 +11,13 @@ const CUR={
 RUB:{symbol:"₽",cls:"rub",label:"РУБЛЬ",cbr:null},
 EUR:{symbol:"€",cls:"eur",label:"ЕВРО",cbr:"EUR"},
 USD:{symbol:"$",cls:"usd",label:"ДОЛЛАР",cbr:"USD"}};
-const DEFAULT_RATES={EUR:"83",USD:"72"};
-const DEFAULT_ACTIVE=["EUR","USD"];
+// Без справочных значений при первом открытии. Не выдаём пример за курс сделки.
+const DEFAULT_RATES={EUR:"",USD:""};
+const DEFAULT_ACTIVE=["USD","EUR"];
 
 let S={carName:"",rates:{...DEFAULT_RATES},activeCur:[...DEFAULT_ACTIVE],entries:[],curCat:0,display:"0",
 carInfo:{vin:"",year:"",body:"",inter:"",vol:"",trim:""},showCarInfo:false,
-showReceipt:false,showSettings:true,showProfit:true,sellPrice:"",sellCurrency:"RUB",receiptImage:null,
+showReceipt:false,showSettings:false,preferences:false,sellPrice:"",sellCurrency:"RUB",
 warehouse:[],expandedCar:null,sellingCarId:null,whSearch:"",whSort:"new",histOpen:false,
 sellFormPrice:"",sellFormCurr:"RUB",sellFormRate:"",sellFormDate:"",sellEditMode:false,
 editingEntry:null,editValue:"",editCurr:"RUB",editRate:"",
@@ -28,37 +29,54 @@ carReceipts:{},confirmAction:null,colorOpen:null,clientQuote:null,rateApply:null
 // ===== PERSISTENCE =====
 // _whBlockOverwrite — склад не загрузился и сырой резерв НЕ удалось сохранить: блокируем saveWH,
 // чтобы не затереть единственную (повреждённую, но восстановимую) копию пустым складом.
-let _whBlockOverwrite=false,_whSaveWarned=false;
+// Сбой записи должен пережить перерисовку и оставаться видимым.
+const storageErrors=new Set();
+function storageState(name,ok){
+if(ok)storageErrors.delete(name);
+else if(!storageErrors.has(name)){
+storageErrors.add(name);
+alert("Не удалось записать "+name+". Не закрывайте окно. Освободите место и повторите сохранение.");
+}
+const banner=document.getElementById("save-warning");
+if(banner)banner.textContent=storageErrors.size?"Не сохранено на устройстве — "+[...storageErrors].join(", "):"";
+return ok}
+let _whBlockOverwrite=false;
 function loadAll(){
 try{const w=localStorage.getItem("autoCalc_wh");if(w){const arr=JSON.parse(w);
-S.warehouse=(Array.isArray(arr)?arr:[]).map(normalizeCar).filter(Boolean)}}
+if(!Array.isArray(arr))throw Error();
+const clean=arr.map(normalizeCar);
+if(clean.some((c,i)=>!c||c.entries.length!==arr[i].entries.length)||new Set(clean.map(c=>c.id)).size!==clean.length)throw Error();
+S.warehouse=clean}}
 catch(e){
 // весь blob не распарсился (повреждён): НЕ молчим и НЕ даём следующему saveWH() затереть сырые
 // данные пустым []. Сохраняем сырую копию один раз и предупреждаем — есть шанс на восстановление.
-let backedUp=false;
-try{if(localStorage.getItem("autoCalc_wh_corrupt"))backedUp=true;
-else{const raw=localStorage.getItem("autoCalc_wh");if(raw){localStorage.setItem("autoCalc_wh_corrupt",raw);backedUp=true}else backedUp=true}}catch(_){}
-if(!backedUp)_whBlockOverwrite=true; // резерв не записался (напр. память переполнена) → не даём saveWH затереть сырьё
-setTimeout(()=>{try{alert("Не удалось прочитать сохранённый склад — данные повреждены. Сырая копия сохранена в резерв. Не делайте новых изменений и экспорта до восстановления.")}catch(_){}},0)}
+_whBlockOverwrite=true;
+try{
+const raw=localStorage.getItem("autoCalc_wh");
+if(raw&&!localStorage.getItem("autoCalc_wh_corrupt"))localStorage.setItem("autoCalc_wh_corrupt",raw)
+}catch(_){}
+storageState("склад",false);
+setTimeout(()=>{try{alert("Не удалось прочитать сохранённый склад — данные повреждены. Исходная копия защищена от перезаписи. Не делайте новых изменений и экспорта до восстановления.")}catch(_){}},0)}
 try{const d=localStorage.getItem("autoCalc_draft");if(d){const dd=JSON.parse(d);
-S.carName=dd.carName||"";
+S.carName=String(dd.carName||"");S.display=/^\d{1,13}(?:\.\d{0,2})?$/.test(dd.display)?String(dd.display):"0";
+S.rateSources=cleanSources(dd.rateSources);
 // миграция со старого формата (eurRate/usdRate) на карту курсов
 S.rates=dd.rates?{...DEFAULT_RATES,...dd.rates}:{...DEFAULT_RATES,EUR:dd.eurRate||DEFAULT_RATES.EUR,USD:dd.usdRate||DEFAULT_RATES.USD};
-S.activeCur=Array.isArray(dd.activeCur)&&dd.activeCur.length?dd.activeCur.filter(c=>CUR[c]&&c!=="RUB"):[...DEFAULT_ACTIVE];
+S.activeCur=Array.isArray(dd.activeCur)?[...new Set(dd.activeCur.filter(c=>DEFAULT_ACTIVE.includes(c)))]:[];
+if(!S.activeCur.length)S.activeCur=[...DEFAULT_ACTIVE];
 S.entries=(Array.isArray(dd.entries)?dd.entries:[]).map(normalizeEntry).filter(Boolean);
-S.curCat=dd.curCat||0;S.sellPrice=dd.sellPrice||"";S.targetMarkup=dd.targetMarkup||"";
+S.curCat=Number.isInteger(dd.curCat)&&CATS[dd.curCat]?dd.curCat:0;S.sellPrice=dd.sellPrice||"";S.targetMarkup=dd.targetMarkup||"";
 S.carInfo=normCarInfo(dd.carInfo);
 S.sellCurrency=CUR[dd.sellCurrency]?dd.sellCurrency:"RUB"}}catch(e){}
 }
-function saveWH(){if(_whBlockOverwrite)return; // склад повреждён и резерв не сохранён — не затираем сырьё
-try{localStorage.setItem("autoCalc_wh",JSON.stringify(S.warehouse))}
-catch(e){ // память браузера переполнена — НЕ молчим (иначе изменения тихо теряются при перезагрузке)
-if(!_whSaveWarned){_whSaveWarned=true;setTimeout(()=>{try{alert("Не удалось сохранить склад — память браузера переполнена. Сделайте ЭКСПОРТ базы и освободите место, иначе изменения потеряются при перезагрузке.")}catch(_){}},0)}}}
+function saveWH(cards=S.warehouse){if(_whBlockOverwrite)return storageState("склад",false); // склад повреждён и резерв не сохранён — не затираем сырьё
+try{localStorage.setItem("autoCalc_wh",JSON.stringify(cards));return storageState("склад",true)}
+catch(e){return storageState("склад",false)}}
 function saveDraft(){try{localStorage.setItem("autoCalc_draft",JSON.stringify({
-carName:S.carName,rates:S.rates,activeCur:S.activeCur,
+carName:S.carName,display:S.display,rateSources:S.rateSources,rates:S.rates,activeCur:S.activeCur,
 eurRate:S.rates.EUR,usdRate:S.rates.USD,
 entries:S.entries,curCat:S.curCat,sellPrice:S.sellPrice,sellCurrency:S.sellCurrency,
-targetMarkup:S.targetMarkup,carInfo:S.carInfo}))}catch(e){}}
+targetMarkup:S.targetMarkup,carInfo:S.carInfo}));return storageState("черновик",true)}catch(e){return storageState("черновик",false)}}
 
 // При первом запуске (нет сохранённой темы) берём системную; ручной выбор приоритетнее
 S.theme="dark";
@@ -73,9 +91,9 @@ applyTheme();render()}
 applyTheme();
 
 // ===== HELPERS =====
-function fmt(n){return n.toLocaleString("ru-RU",{maximumFractionDigits:0})}
+function fmt(n){return n.toLocaleString("ru-RU",{maximumFractionDigits:2})}
 function fmtD(n,d){return n.toLocaleString("ru-RU",{minimumFractionDigits:d,maximumFractionDigits:d})}
-function fmtRate(n){return fmtD(n,n>=1?2:4)}
+function fmtRate(n){return Number(n).toLocaleString("ru-RU",{minimumFractionDigits:2,maximumFractionDigits:8})}
 // Разбор числа из ввода/импорта «по-русски»: запятая-десятичная (83,45),
 // пробелы-разделители тысяч (1 234 567, в т.ч. тонкие/неразрывные), оба
 // разделителя сразу (1 234,56 / 1,234.56). Мусор/Infinity/буквы → NaN, а не
@@ -105,10 +123,98 @@ const n=parseFloat(s);
 return isFinite(n)&&Math.abs(n)<=1e12?n:NaN}
 // Каноничная строка для хранения: "83,45" → "83.45", мусор → "" (всегда точка)
 function numStr(v){const n=parseNum(v);return isFinite(n)?String(n):""}
-// Целые рубли из ПОЛЬЗОВАТЕЛЬСКОГО ввода цены: убираем все разделители (пробелы/запятые/точки-тысячные) → целое.
-// Для денежных полей (цена клиенту, +₽) копейки не нужны, а «500,000» должно значить 500 000, а не 500
-// (в отличие от parseNum, где одиночная запятая — десятичная). НЕ применять к каноничным строкам с точкой-десятичной.
-function parseRub(v){const s=String(v==null?"":v).replace(/[^\d]/g,"");if(!s)return NaN;const n=parseInt(s,10);return isFinite(n)&&n<=1e12?n:NaN}
+// Суммы и курсы имеют разную точность. «139,500» двусмысленно.
+const MONEY_HINT="Укажите сумму без знака валюты, например 139 500 или 139 500,50. Не больше двух знаков после запятой.";
+function money(v){
+const s=amountRaw(v);
+if(!/^\d+(?:[,.]\d{1,2})?$/.test(s))return NaN;
+const n=Number(s.replace(",","."));
+return n<=1e12?n:NaN}
+function parseRub(v){return money(v)}
+
+// Пробелы нужны только на экране. Не пропускаем ввод через Number, иначе
+// пропадут запятая в конце и ноль в «16 000 000,50». Неверный ввод не округляем.
+function amountRaw(value){
+  const s=String(value??"").trim().replace(/[\u00a0\u202f\u2009]/g," ");
+  if(/^\d{1,3}(?: \d{3})+(?:[,.]\d*)?$/.test(s))return s.replace(/ /g,"");
+  if(/^\d{1,3}(?:,\d{3}){2,}$|^\d{1,3}(?:,\d{3})+\.\d{1,2}$/.test(s))return s.replace(/,/g,"");
+  if(/^\d{1,3}(?:\.\d{3}){2,}$|^\d{1,3}(?:\.\d{3})+,\d{1,2}$/.test(s))return s.replace(/\./g,"");
+  return s
+}
+function amountText(value){
+  const s=amountRaw(value);
+  if(!/^\d+(?:[,.]\d*)?$/.test(s))return s;
+  return s.replace(".",",").replace(/^\d+/,n=>n.replace(/\B(?=(\d{3})+(?!\d))/g," "))
+}
+const amountEdits=new WeakMap();
+function beforeAmountEdit(e){
+  const el=e.target;
+  if(!el.hasAttribute?.("data-money"))return;
+  amountEdits.set(el,{value:el.value,start:el.selectionStart,end:el.selectionEnd})
+}
+document.addEventListener("beforeinput",beforeAmountEdit,true);
+function readAmount(el,e){
+  const prev=amountEdits.get(el);amountEdits.delete(el);
+  let s=el.value,caret=el.selectionStart??s.length;
+  if(e?.isComposing)return s;
+  const kind=e?.inputType||"";
+  if(prev&&prev.value===amountText(prev.value)&&/^[\d ,]*$/.test(prev.value)&&
+     !amountRaw(prev.value).includes(" ")){
+    const {value,start,end}=prev;
+    // Если стирается один разделитель, убираем цифру рядом с ним.
+    if(start===end&&kind==="deleteContentBackward"&&value[start-1]===" "&&s===value.slice(0,start-1)+value.slice(start)){
+      s=value.slice(0,start-2)+value.slice(start);caret=start-2
+    }else if(start===end&&kind==="deleteContentForward"&&value[start]===" "&&s===value.slice(0,start)+value.slice(start+1)){
+      s=value.slice(0,start)+value.slice(start+2);caret=start
+    }
+    // После набора в середине поля старые группы уже смещены.
+    // При вставке отдельно проверяем пробелы в самом вставленном фрагменте.
+    if(kind.startsWith("delete")||kind.startsWith("insert")&&/^[\d.,]*$/.test(s.slice(start,caret))){
+      caret=s.slice(0,caret).replace(/ /g,"").length;
+      s=s.replace(/ /g,"")
+    }
+  }
+  const raw=amountRaw(s),view=amountText(raw);
+  if(view!==el.value){
+    const digits=s.slice(0,caret).replace(/\D/g,"").length;
+    const fraction=raw.match(/[.,](\d*)$/);
+    const decimal=fraction&&s.lastIndexOf(fraction[0][0]);
+    el.value=view;
+    let pos=0,n=0;
+    while(pos<view.length&&n<digits){if(/\d/.test(view[pos]))n++;pos++}
+    if(fraction&&caret>decimal&&view.includes(","))pos=view.lastIndexOf(",")+caret-decimal;
+    if(caret===s.length)pos=view.length;
+    el.setSelectionRange(pos,pos)
+  }
+  return raw
+}
+// Округление на границе отображения, одинаковое для экрана, выгрузки и предложения.
+const priceFormatter=new Intl.NumberFormat("en-US",{useGrouping:false,maximumFractionDigits:2});
+function roundPrice(v){return Number(priceFormatter.format(v))}
+function inputRate(raw){
+const s=String(raw??"").trim();
+if(!/^\d+(?:[.,]\d{1,8})?$/.test(s))return NaN;
+const n=parseNum(s);
+return n>0?n:NaN}
+function validSurcharge(fields){
+if((String(fields.add||"").trim()&&!(money(fields.add)>=0))||
+   (String(fields.pct||"").trim()&&!(lbNum(fields.pct)>-100))){
+alert("Проверьте наценку и дополнительную сумму. "+MONEY_HINT);return false}
+return true}
+function cleanSources(raw){
+const r={};for(const c of ["USD","EUR"])if(typeof raw?.[c]==="string")r[c]=raw[c].slice(0,100);return r}
+function rateSource(c){return c==="RUB"?"":(S.rateSources?.[c]||"Вручную")}
+function cleanQuote(q){
+if(!q||!["RUB","USD","EUR"].includes(q.currency)||!(money(q.amount)>0))return null;
+const rate=q.currency==="RUB"?1:parseNum(q.rate);
+return rate>0?{currency:q.currency,amount:money(q.amount),rate,source:String(q.source||"").slice(0,100)}:null}
+function validDay(day){
+if(!/^\d{4}-\d{2}-\d{2}$/.test(day))return false;
+const d=new Date(day+"T12:00:00Z");
+return isFinite(d.getTime())&&d.toISOString().slice(0,10)===day}
+function priced(car){
+return car.entries.length>0&&car.entries.every(e=>e.amount>0&&entryRate(e,carRates(car))>0)
+ &&(car.status!=="sold"||carSellRub(car)>0)}
 // ===== ИСТОРИЯ ИЗМЕНЕНИЙ ПО МАШИНЕ (ключевые события) =====
 const HIST_EV=["created","edited","sold","priceEdit","returned","quoted"];
 const HIST_META={
@@ -117,16 +223,12 @@ edited:{icon:"✏️",label:"Изменены данные"},
 sold:{icon:"💰",label:"Продана"},
 priceEdit:{icon:"📈",label:"Изменена продажа"},
 returned:{icon:"↩️",label:"Возврат на склад"},
-quoted:{icon:"📤",label:"Отправлен чек клиенту"}};
+quoted:{icon:"📤",label:"Сформировано предложение"}};
 // добавить событие в историю машины (с обрезкой текста и лимитом 50)
 function addHist(car,e,d){if(!car)return;if(!Array.isArray(car.history))car.history=[];
 car.history.push({t:new Date().toISOString(),e:String(e),d:d?String(d).slice(0,120):""});
 if(car.history.length>50)car.history=car.history.slice(-50)}
-// Запись «отправлен чек клиенту» с дедупом одинаковых подряд (защита от двойного тапа/повторной отправки той же цены).
-// true — событие добавлено (нужно сохранить), false — дубль последнего, пропущено.
-function pushQuoteHist(car,price){if(!car)return false;const d=fmt(price)+" ₽";
-const h=Array.isArray(car.history)?car.history:[];const last=h[h.length-1];
-if(last&&last.e==="quoted"&&last.d===d)return false;addHist(car,"quoted",d);return true}
+// Снимки предложений с суммами каждой строки живут в car.offers независимо от ленты событий.
 // список событий для показа (по возрастанию t); старым машинам синтезируем «создана» из даты
 function carHistory(car){
 const h=(Array.isArray(car.history)?car.history:[]).filter(x=>x&&x.t&&HIST_EV.includes(x.e)).slice();
@@ -226,7 +328,7 @@ const amt=parseNum(e.amount);if(!(amt>0))return null; // как в UI: сумм�
 const cur=(typeof e.currency==="string"&&/^[A-Za-z]{2,6}$/.test(e.currency))?e.currency:"RUB";
 // строки из импорта/облака режем по длине (защита от раздутого бэкапа и обрезки в чеке)
 return{category:String(e.category||"other").slice(0,40),label:String(e.label||"Позиция").slice(0,80),
-icon:String(e.icon||"📦").slice(0,8),amount:amt,currency:cur,
+icon:String(e.icon||"📦").slice(0,8),amount:amt,currency:cur,source:typeof e.source==="string"?e.source.slice(0,100):"",
 rate:cur==="RUB"?"":numStr(e.rate)}} // курс канонизируем (запятая→точка), мусор→""
 // Карта курсов: значения канонизируем (запятая→точка, мусор→""), чтобы импорт/облако не таскали «грязные» строки
 function safeRates(o){if(!o||typeof o!=="object"||Array.isArray(o))return null;
@@ -241,12 +343,13 @@ const rates=safeRates(c.rates)||{EUR:numStr(c.eurRate),USD:numStr(c.usdRate)};
 // normalizeCar гоняется на каждом старте, легаси-машина (старые версии без валидации
 // курса) иначе молча исчезла бы. Себестоимость без курса = 0 ₽, но это видно по ⚠ в карточке.
 const sellRates=safeRates(c.sellRates);
+const offers=normalizeOffers(c.offers);if(!offers)return null;
 return{id:safeId(c.id)||uid(),
 name:(typeof c.name==="string"?c.name:String(c.name||"Без названия")).slice(0,200),
 // дату валидируем через Date: битую строку из импорта/облака не пропускаем (иначе daysBetween/сортировки → NaN)
 date:(()=>{const d=new Date(c.date);return isNaN(d)?new Date().toISOString():d.toISOString()})(),
 rates,eurRate:String(rates.EUR||""),usdRate:String(rates.USD||""),
-entries,status,
+entries,status,offers,quote:cleanQuote(c.quote),
 // метка «в пути»: когда последний раз спрашивали «пришла?» (для еженедельного напоминания при открытии)
 transitCheckAt:(()=>{if(status!=="transit"||!c.transitCheckAt)return null;const d=new Date(c.transitCheckAt);return isNaN(d)?null:d.toISOString()})(),
 sellPrice:status==="sold"?numStr(c.sellPrice):"",
@@ -296,7 +399,7 @@ _toastTimer=setTimeout(hideToast,5000)}
 function hideToast(){if(_toastTimer){clearTimeout(_toastTimer);_toastTimer=null}S.toast=null;renderToast()}
 function toastAction(){const fn=S.toast&&S.toast.actionFn;hideToast();if(fn)fn()}
 function renderToast(){const el=document.getElementById("toast");if(!el)return;
-if(!S.toast){el.innerHTML="";return}
+if(!S.toast||screenLocked()){el.innerHTML="";return}
 el.innerHTML=`<div class="toast"><span class="toast-text">${esc(S.toast.text)}</span>`+
 (S.toast.actionLabel?`<span class="toast-act" onclick="toastAction()">${esc(S.toast.actionLabel)}</span>`:"")+`</div>`}
 
@@ -315,7 +418,7 @@ return Date.now()-last>7*86400000}
 function showConfirm(msg,fn,onCancel,opts){S.confirmAction={msg,fn,onCancel,opts:opts||null};renderConfirm()}
 function hideConfirm(){const c=S.confirmAction;S.confirmAction=null;renderConfirm();if(c&&c.onCancel)c.onCancel()}
 function confirmYes(){const c=S.confirmAction;S.confirmAction=null;renderConfirm();if(c&&c.fn)c.fn()}
-function renderConfirm(){const el=document.getElementById("confirm-dialog");if(!S.confirmAction){el.innerHTML="";return}
+function renderConfirm(){const el=document.getElementById("confirm-dialog");if(!S.confirmAction||screenLocked()){el.innerHTML="";return}
 el.innerHTML=`<div class="confirm-overlay" onclick="hideConfirm()"><div class="confirm-box" onclick="event.stopPropagation()">
 <p>${esc(S.confirmAction.msg)}</p><div class="confirm-btns">
 <div class="btn-action btn-outline" onclick="hideConfirm()">${esc((S.confirmAction.opts&&S.confirmAction.opts.no)||"ОТМЕНА")}</div>

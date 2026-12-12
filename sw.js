@@ -1,15 +1,15 @@
 // АвтоКальк — service worker: приложение работает без интернета.
 // V — версия релиза: при каждом обновлении меняется здесь и в ?v=N в index.html.
-const V = "94";
+const V = "99";
 const CACHE = "avtokalk-v" + V;
 const FILES = [
   "./",
   "./index.html",
-  "./manifest.json",
-  "./icon-192.png",
-  "./icon-512.png",
-  "./apple-touch-icon.png",
   ...[
+    "manifest.json",
+    "icon-192.png",
+    "icon-512.png",
+    "apple-touch-icon.png",
     "styles.css",
     "js/core.js",
     "js/cbr.js",
@@ -20,6 +20,7 @@ const FILES = [
     "js/vin.js",
     "js/charts.js",
     "js/stats.js",
+    "js/offers.js",
     "js/receipt.js",
     "js/main.js"
   ].map(f => "./" + f + "?v=" + V)
