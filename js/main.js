@@ -32,11 +32,29 @@ else if(e.key==="Escape"){clr();e.preventDefault()}});
 for(const event of ["pointerdown","keydown","input","touchstart"])window.addEventListener(event,activity,{capture:true,passive:true});
 function onVisibility(){
   document.body.classList.toggle("private-screen",!!(CL.url&&document.hidden));
-  if(!document.hidden&&CL.user&&Date.now()-lastActivity>=IDLE_MS)lockScreen();
-  else if(!document.hidden)checkCopies();
+  if(document.hidden)return;
+  if(CL.user&&CL.remembered&&resumeMode()!=="remember"){
+    lockScreen("Вход изменился. Войдите снова.",false);return
+  }
+  if(CL.user&&Date.now()-lastActivity>=IDLE_MS){
+    if(!CL.remembered){lockScreen();return}
+    // После долгого отсутствия проверяем владельца до показа данных.
+    // Черновик и открытые формы остаются в памяти при успешном возврате.
+    CL.user=null;CL.verified=false;CL.remembered=false;CL.synced=false;
+    resumeCloud();
+    if(!CL.restoring)lockScreen("Войдите снова.",false);
+    return
+  }
+  checkCopies()
 }
-window.addEventListener("pageshow",onVisibility);
-window.addEventListener("pagehide",()=>{if(CL.user)lockScreen()});
+window.addEventListener("pageshow",event=>{
+  if(event.persisted&&!CL.user&&resumeMode()==="remember")retryCloud();
+  onVisibility()
+});
+window.addEventListener("pagehide",()=>{
+  // В кэш навигации уходит закрытый экран. Доверенный вход проверяем заново при возврате.
+  if(CL.user||CL.restoring||CL.authBusy)lockScreen("Финансовые данные скрыты.",resumeMode()!=="remember")
+});
 document.addEventListener("visibilitychange",onVisibility);
 window.addEventListener("online",()=>{prefetchRates()});
 window.addEventListener("focus",()=>{drawRateHints()});

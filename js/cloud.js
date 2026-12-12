@@ -2,7 +2,7 @@
 // приложение показывает только форму входа и не рисует локальные сделки.
 const CL={url:"",key:"",sb:null,user:null,email:"",verified:false,owner:"",epoch:0,
   queue:[],bases:new Map(),conflicts:new Map(),localRev:0,synced:false,
-  syncing:false,pendingFullSync:false,showSetup:false,status:"",authBusy:false};
+  syncing:false,pendingFullSync:false,showSetup:false,status:"",authBusy:false,remembered:false,restoring:false};
 const IDLE_MS=10*60*1000;
 let idleTimer,lastActivity=0;
 function loadCloud(){
@@ -52,7 +52,9 @@ function loadSbLib(cb){
 if(window.supabase)return cb();
 const s=document.createElement("script");
 s.src=SB_LIB_URL;s.integrity=SB_LIB_SRI;s.crossOrigin="anonymous";
-s.onload=cb;s.onerror=()=>{setStatus("нет интернета");};
+s.onload=cb;s.onerror=()=>{
+  CL.restoring=false;setStatus("Нет связи. Проверьте интернет и повторите вход.");render()
+};
 document.head.appendChild(s)}
 
 function screenLocked(){
@@ -64,37 +66,83 @@ function setStatus(t){
     const el=document.getElementById(id);if(el)el.textContent=t;
   }
 }
+// Этот флаг разрешает только попытку восстановления. Владелец всегда проверяется
+// через auth.getUser(). Без галочки сохраняем прежний формат метки активности.
+const ACTIVE_KEY="autoCalc_active";
+function deviceMark(owner=CL.owner){return "remember-v1|"+CL.url+"|"+owner}
+function resumeMode(){
+  if(!CL.owner||!CL.url||CL.storageBlocked)return "";
+  try{
+    if(localStorage.getItem("autoCalc_owner")!==CL.owner)return "";
+    const mark=localStorage.getItem(ACTIVE_KEY);
+    if(mark===deviceMark())return "remember";
+    const age=Date.now()-Number(mark);
+    return mark&&age>=0&&age<IDLE_MS?"recent":""
+  }catch(_){return ""}
+}
+function resumeCloud(){
+  if(!CL.sb||CL.user||CL.authBusy||CL.loggingOut||CL.restoring||CL.storageBlocked)return;
+  const mode=resumeMode();
+  if(!mode){setStatus("Войдите, чтобы открыть склад");return}
+  CL.restoring=true;CL.status="Проверяем вход…";render();
+  return verifyOwner(CL.sb,++CL.epoch,false,mode==="remember")
+}
+function retryCloud(){
+  if(CL.restoring||CL.authBusy||CL.loggingOut||CL.user)return;
+  if(CL.sb)return resumeCloud();
+  initCloud();render()
+}
 function activity(){
   if(!CL.user||screenLocked())return;
   const now=Date.now();
+  if(CL.remembered){
+    if(resumeMode()!=="remember"){lockScreen("Вход на устройстве изменился. Войдите снова.",false);return}
+    lastActivity=now;return
+  }
   if(lastActivity&&now-lastActivity>=IDLE_MS){lockScreen();return}
   lastActivity=now;
   clearTimeout(idleTimer);
-  idleTimer=setTimeout(()=>lockScreen(),IDLE_MS);
-  try{localStorage.setItem("autoCalc_active",String(now))}catch(_){}
+  idleTimer=setTimeout(()=>{if(!CL.remembered&&CL.user)lockScreen()},IDLE_MS);
+  try{localStorage.setItem(ACTIVE_KEY,String(now))}catch(_){}
 }
 function lockScreen(message="Заблокировано. Войдите для продолжения.",persist=true){
   if(!CL.url&&!CL.owner)return;
   rateRevision++;S.cbrBusy=false;S.preferences=false;
   copyInfo=null;copyRequest++;CL.epoch++;CL.user=null;CL.verified=false;CL.email="";CL.synced=false;
-  lastActivity=0;clearTimeout(idleTimer);
+  CL.remembered=false;CL.restoring=false;lastActivity=0;clearTimeout(idleTimer);
   S.confirmAction=null;S.toast=null;S.carReceipts={};S.showReceipt=false;S.clientQuote=null;S.rateApply=null;
-  if(persist)try{localStorage.removeItem("autoCalc_active")}catch(_){}
+  if(persist)try{localStorage.removeItem(ACTIVE_KEY)}catch(_){
+    message="Память устройства недоступна. Закройте доступ к устройству до повторного входа."
+  }
   CL.status=message;render();
 }
 function hasDraft(){
   return !!(S.carName||S.entries.length||S.sellPrice||S.targetMarkup||S.display!=="0"||
     Object.values(S.carInfo||{}).some(Boolean)||S.editingCarId||S.sellingCarId);
 }
-async function verifyOwner(sb,epoch,explicit){
+function sessionUnavailable(error,remember){
+  const temporary=error&&(error.name==="AuthRetryableFetchError"||error.status===0||
+    error.status>=500||error.status===429||/fetch|timeout|network|load failed/i.test(error.message||""));
+  if(temporary&&remember){
+    lockScreen("Не удалось проверить вход. Проверьте интернет и повторите попытку.",false);
+  }else lockScreen("Сессия не подтверждена. Войдите снова.")
+}
+async function verifyOwner(sb,epoch,explicit,remember=false){
   if(sb!==CL.sb||epoch!==CL.epoch)return;
   try{
-    const {data,error}=await sb.auth.getUser();
+    let response;
+    try{response=await sb.auth.getUser()}
+    catch(error){if(sb===CL.sb&&epoch===CL.epoch)sessionUnavailable(error,remember);return}
+    const {data,error}=response;
     if(sb!==CL.sb||epoch!==CL.epoch)return;
     const user=data?.user;
-    if(error||!user?.id){lockScreen("Сессия не подтверждена. Войдите снова.");return}
+    if(error||!user?.id){sessionUnavailable(error,remember);return}
+    // Повторная проверка после сети нужна, если в другой вкладке успели нажать «Заблокировать».
+    if(!explicit&&resumeMode()!==(remember?"remember":"recent")){
+      lockScreen("Вход изменился. Войдите снова.",false);return
+    }
     const owner=localStorage.getItem("autoCalc_owner");
-    if((owner&&owner!==user.id)||CL.queue.some(op=>op.owner&&op.owner!==user.id)){
+    if((owner&&owner!==user.id)||(CL.owner&&CL.owner!==user.id)||CL.queue.some(op=>op.owner&&op.owner!==user.id)){
       lockScreen("Здесь есть данные другого владельца. Войдите под его учётной записью или откройте отдельный профиль браузера.");return
     }
     if(!owner&&(S.warehouse.length||hasDraft()||CL.queue.length)){
@@ -104,6 +152,11 @@ async function verifyOwner(sb,epoch,explicit){
       }
     }
     localStorage.setItem("autoCalc_owner",user.id);
+    if(explicit){
+      // Доверие включается только после подтверждённого входа с отметкой на этом устройстве.
+      localStorage.setItem(ACTIVE_KEY,remember?deviceMark(user.id):String(Date.now()))
+    }
+    clearTimeout(idleTimer);lastActivity=0;CL.restoring=false;CL.remembered=remember;
     CL.owner=user.id;CL.user=user;CL.verified=true;CL.epoch++;CL.email="";
     setStatus("Вход подтверждён");activity();render();fullSync();prefetchRates();
   }catch(_){if(epoch===CL.epoch)lockScreen("Не удалось проверить вход. Проверьте сеть и доступ к памяти устройства.")}
@@ -114,20 +167,22 @@ function initCloud(){
   if(!publicConfig(CL.url,CL.key)){
     CL.showSetup=true;setStatus("Проверьте адрес проекта и публичный ключ.");return
   }
+  CL.restoring=!!resumeMode();
+  if(CL.restoring)CL.status="Проверяем вход…";
   loadSbLib(()=>{
     try{
+      const checking=CL.restoring;
+      CL.restoring=false;
       const sb=CL.sb=window.supabase.createClient(CL.url,CL.key);
       sb.auth.onAuthStateChange((event,session)=>{
         if(sb!==CL.sb)return;
-        if(event==="SIGNED_OUT"||(CL.user&&session?.user&&session.user.id!==CL.owner)){
+        if(event==="SIGNED_OUT"||((CL.user||CL.restoring)&&session?.user&&session.user.id!==CL.owner)){
           lockScreen("Сессия завершена. Войдите снова.");
         }
       });
-      const elapsed=Date.now()-Number(localStorage.getItem("autoCalc_active")||0);
-      if(elapsed>=0&&elapsed<IDLE_MS&&CL.owner){
-        setStatus("Проверяем вход…");verifyOwner(sb,CL.epoch,false);
-      }else setStatus("Войдите, чтобы открыть склад");
-    }catch(_){setStatus("Проверьте настройки проекта")}
+      resumeCloud();
+      if(checking&&!CL.restoring)render()
+    }catch(_){CL.restoring=false;setStatus("Проверьте настройки проекта");render()}
   })
 }
 function cloudSaveCfg(){
@@ -154,7 +209,8 @@ async function cloudLogin(reg){
   const e=document.getElementById("cl-email"),p=document.getElementById("cl-pass");
   if(!e?.value.trim()||!p?.value){alert("Введите почту и пароль");return}
   if(!CL.sb){setStatus("Не удалось подключиться. Проверьте сеть и перезагрузите страницу.");return}
-  if(CL.authBusy||CL.loggingOut)return;
+  if(CL.authBusy||CL.loggingOut||CL.restoring)return;
+  const remember=document.getElementById("cl-remember")?.checked===true;
   const sb=CL.sb,epoch=++CL.epoch;
   CL.authBusy=true;setStatus("Проверяем вход…");
   try{
@@ -163,7 +219,7 @@ async function cloudLogin(reg){
     if(epoch!==CL.epoch)return;
     if(error)throw error;
     if(!data?.session){setStatus("Подтвердите почту и войдите");return}
-    await verifyOwner(sb,epoch,true);
+    await verifyOwner(sb,epoch,true,remember);
   }catch(err){if(epoch===CL.epoch)setStatus(humanAuthError(err?.message))}
   finally{CL.authBusy=false}
 }
@@ -416,11 +472,17 @@ function conflictHTML(){
     <button class="backup-btn" onclick="resolveVersion('${esc(id)}',true)">Оставить местную</button>
     <button class="backup-btn" onclick="resolveVersion('${esc(id)}',false)">Принять облачную</button></div></div>`).join("")
 }
-window.addEventListener("online",()=>fullSync());
+window.addEventListener("online",()=>{
+  if(!CL.user&&resumeMode()==="remember")retryCloud();
+  else fullSync()
+});
 window.addEventListener("offline",()=>{if(CL.user){setStatus("Нет сети · данные на устройстве");drawCopyStatus()}});
 window.addEventListener("storage",e=>{
-  if(CL.user&&((e.key==="autoCalc_active"&&!e.newValue)||(e.key==="autoCalc_owner"&&e.newValue!==CL.owner)))
-    lockScreen("Сессия изменена на другом экране.",false);
+  if(!CL.user&&!CL.restoring&&!CL.authBusy)return;
+  if(e.key===null||(e.key==="autoCalc_owner"&&e.newValue!==CL.owner)||
+    (e.key===ACTIVE_KEY&&(!e.newValue||(CL.user&&CL.remembered!==(e.newValue===deviceMark()))))){
+    lockScreen("Сессия изменена на другом экране.",false)
+  }
 });
 
 // Последнее подтверждение от каждого получателя. В браузере не храним ключи Google или данные копий.
@@ -499,15 +561,20 @@ inner=`<div style="color:var(--t3);font-size:10px;line-height:1.5;margin-bottom:
 <div class="btn-action btn-blue" style="flex:1;margin:0;font-size:11px;padding:10px 0" onclick="cloudSaveCfg()">💾 СОХРАНИТЬ</div>
 ${configured?`<div class="btn-action btn-outline" style="flex:0 0 auto;margin:0;padding:10px 14px;font-size:11px" onclick="CL.showSetup=false;render()">✕</div>`:""}
 </div>`;
+}else if(!CL.user&&CL.restoring){
+inner=`<button type="button" class="auth-retry" onclick="lockScreen('Введите почту и пароль.')">Войти вручную</button>`
 }else if(!CL.user){
-// Кнопки настроек проекта (URL/ключ) скрыты: обычному пользователю они не нужны,
-// подключение другого облака — через правку SB_URL_DEFAULT/SB_KEY_DEFAULT в коде
-inner=`<div style="color:var(--t3);font-size:10px;margin-bottom:8px">Войди или зарегистрируйся (первый раз — жми Регистрация):</div>
-<input type="email" class="wh-sell-input" autocomplete="username" id="cl-email" placeholder="Почта" value="${esc(CL.email)}" oninput="CL.email=this.value">
-<input type="password" class="wh-sell-input" id="cl-pass" placeholder="Пароль (мин. 6 симв.)" autocomplete="current-password" onkeydown="if(event.key==='Enter')cloudLogin(false)">
-<div style="display:flex;gap:8px;margin-bottom:8px">
-<div class="btn-action btn-green" style="flex:1;margin:0;font-size:11px;padding:10px 0" onclick="cloudLogin(false)">ВОЙТИ</div>
-<div class="btn-action btn-blue" style="flex:1;margin:0;font-size:11px;padding:10px 0" onclick="cloudLogin(true)">РЕГИСТРАЦИЯ</div></div>
+inner=`${resumeMode()==="remember"?`<button type="button" class="auth-retry" onclick="retryCloud()">Повторить проверку входа</button>`:""}
+<form class="login-form" onsubmit="event.preventDefault();cloudLogin(false)">
+<input type="email" class="wh-sell-input" autocomplete="username" autocapitalize="none" spellcheck="false" aria-label="Почта" id="cl-email" placeholder="Почта" value="${esc(CL.email)}" oninput="CL.email=this.value">
+<input type="password" class="wh-sell-input" id="cl-pass" placeholder="Пароль" aria-label="Пароль" autocomplete="current-password">
+<label class="remember-device"><input type="checkbox" id="cl-remember" autocomplete="off" aria-describedby="remember-hint">
+  <span>Запомнить меня на этом устройстве</span></label>
+<small id="remember-hint">Только для личного устройства. Любой, кто его разблокирует, сможет открыть склад.</small>
+<div class="login-actions">
+  <button type="submit" class="solid">Войти</button>
+  <button type="button" onclick="cloudLogin(true)">Регистрация</button>
+</div></form>
 <div class="backup-btn" onclick="diagCloud()">🩺 ПРОВЕРИТЬ СВЯЗЬ С ОБЛАКОМ</div>
 ${!CL.owner?`<button class="backup-btn" onclick="CL.showSetup=true;render()">Проверить настройки</button><button class="backup-btn" onclick="cancelCloudSetup()">Отменить подключение</button>`:""}`;
 }else{
@@ -515,6 +582,7 @@ inner=`<div style="display:flex;justify-content:space-between;align-items:center
 <div><div style="color:var(--ok2);font-size:11px;font-weight:600">✓ ${esc((CL.user.email||""))}</div>
 <div style="color:var(--t4);font-size:9px;margin-top:2px" id="cloud-status">${esc(CL.status)}</div></div>
 <div class="backup-btn" style="flex:0 0 auto;padding:8px 12px" onclick="cloudLogout()">ВЫЙТИ</div></div>
+${CL.remembered?`<p class="remember-info">Вход на этом устройстве запомнен. Чтобы снова запрашивать пароль, нажмите «Заблокировать» или «Выйти».</p>`:""}
 <div id="copy-status" class="copy-status" role="status">${copyHTML()}</div>
 ${conflictHTML()}<div class="backup-btn" onclick="fullSync()">🔄 СИНХРОНИЗИРОВАТЬ СЕЙЧАС</div>`;
 }
