@@ -126,14 +126,68 @@ function numStr(v){const n=parseNum(v);return isFinite(n)?String(n):""}
 // Суммы и курсы имеют разную точность. «139,500» двусмысленно.
 const MONEY_HINT="Укажите сумму без знака валюты, например 139 500 или 139 500,50. Не больше двух знаков после запятой.";
 function money(v){
-let s=String(v??"").trim().replace(/[\u00a0\u202f\u2009]/g," ");
-if(/^\d{1,3}(?: \d{3})+(?:[,.]\d{1,2})?$/.test(s))s=s.replace(/ /g,"");
-else if(/^\d{1,3}(?:,\d{3}){2,}$|^\d{1,3}(?:,\d{3})+\.\d{1,2}$/.test(s))s=s.replace(/,/g,"");
-else if(/^\d{1,3}(?:\.\d{3}){2,}$|^\d{1,3}(?:\.\d{3})+,\d{1,2}$/.test(s))s=s.replace(/\./g,"");
+const s=amountRaw(v);
 if(!/^\d+(?:[,.]\d{1,2})?$/.test(s))return NaN;
 const n=Number(s.replace(",","."));
 return n<=1e12?n:NaN}
 function parseRub(v){return money(v)}
+
+// Пробелы нужны только на экране. Не пропускаем ввод через Number, иначе
+// пропадут запятая в конце и ноль в «16 000 000,50». Неверный ввод не округляем.
+function amountRaw(value){
+  const s=String(value??"").trim().replace(/[\u00a0\u202f\u2009]/g," ");
+  if(/^\d{1,3}(?: \d{3})+(?:[,.]\d*)?$/.test(s))return s.replace(/ /g,"");
+  if(/^\d{1,3}(?:,\d{3}){2,}$|^\d{1,3}(?:,\d{3})+\.\d{1,2}$/.test(s))return s.replace(/,/g,"");
+  if(/^\d{1,3}(?:\.\d{3}){2,}$|^\d{1,3}(?:\.\d{3})+,\d{1,2}$/.test(s))return s.replace(/\./g,"");
+  return s
+}
+function amountText(value){
+  const s=amountRaw(value);
+  if(!/^\d+(?:[,.]\d*)?$/.test(s))return s;
+  return s.replace(".",",").replace(/^\d+/,n=>n.replace(/\B(?=(\d{3})+(?!\d))/g," "))
+}
+const amountEdits=new WeakMap();
+function beforeAmountEdit(e){
+  const el=e.target;
+  if(!el.hasAttribute?.("data-money"))return;
+  amountEdits.set(el,{value:el.value,start:el.selectionStart,end:el.selectionEnd})
+}
+document.addEventListener("beforeinput",beforeAmountEdit,true);
+function readAmount(el,e){
+  const prev=amountEdits.get(el);amountEdits.delete(el);
+  let s=el.value,caret=el.selectionStart??s.length;
+  if(e?.isComposing)return s;
+  const kind=e?.inputType||"";
+  if(prev&&prev.value===amountText(prev.value)&&/^[\d ,]*$/.test(prev.value)&&
+     !amountRaw(prev.value).includes(" ")){
+    const {value,start,end}=prev;
+    // Если стирается один разделитель, убираем цифру рядом с ним.
+    if(start===end&&kind==="deleteContentBackward"&&value[start-1]===" "&&s===value.slice(0,start-1)+value.slice(start)){
+      s=value.slice(0,start-2)+value.slice(start);caret=start-2
+    }else if(start===end&&kind==="deleteContentForward"&&value[start]===" "&&s===value.slice(0,start)+value.slice(start+1)){
+      s=value.slice(0,start)+value.slice(start+2);caret=start
+    }
+    // После набора в середине поля старые группы уже смещены.
+    // При вставке отдельно проверяем пробелы в самом вставленном фрагменте.
+    if(kind.startsWith("delete")||kind.startsWith("insert")&&/^[\d.,]*$/.test(s.slice(start,caret))){
+      caret=s.slice(0,caret).replace(/ /g,"").length;
+      s=s.replace(/ /g,"")
+    }
+  }
+  const raw=amountRaw(s),view=amountText(raw);
+  if(view!==el.value){
+    const digits=s.slice(0,caret).replace(/\D/g,"").length;
+    const fraction=raw.match(/[.,](\d*)$/);
+    const decimal=fraction&&s.lastIndexOf(fraction[0][0]);
+    el.value=view;
+    let pos=0,n=0;
+    while(pos<view.length&&n<digits){if(/\d/.test(view[pos]))n++;pos++}
+    if(fraction&&caret>decimal&&view.includes(","))pos=view.lastIndexOf(",")+caret-decimal;
+    if(caret===s.length)pos=view.length;
+    el.setSelectionRange(pos,pos)
+  }
+  return raw
+}
 // Округление на границе отображения, одинаковое для экрана, выгрузки и предложения.
 const priceFormatter=new Intl.NumberFormat("en-US",{useGrouping:false,maximumFractionDigits:2});
 function roundPrice(v){return Number(priceFormatter.format(v))}

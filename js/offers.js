@@ -215,7 +215,7 @@ function quoteRowHTML(row,i){
       <button onclick="removeOfferRow(${i})" aria-label="Удалить дополнительную строку">×</button></div>`:
     `<label for="offer-amount-${i}">${esc(row.label)}</label>`}
     <div class="offer-money">
-      <input id="offer-amount-${i}" aria-label="Сумма · ${esc(row.label||"Новый расход")}" type="text" inputmode="decimal" maxlength="32" placeholder="Сумма" value="${esc(row.amount)}" oninput="updateOfferRow(${i},'amount',this.value)">
+      <input id="offer-amount-${i}" aria-label="Сумма · ${esc(row.label||"Новый расход")}" type="text" inputmode="decimal" maxlength="32" placeholder="Сумма" data-money value="${esc(amountText(row.amount))}" oninput="updateOfferRow(${i},'amount',readAmount(this,event))">
       <select aria-label="Валюта · ${esc(row.label||"Новый расход")}" onchange="updateOfferRow(${i},'currency',this.value)">
         ${["RUB","USD","EUR"].map(c=>`<option value="${c}" ${c===row.currency?"selected":""}>${c}</option>`).join("")}
       </select>
@@ -380,11 +380,11 @@ function quoteFormHTML(car,q){
       if(recent&&!q.base)html+=`<button class="extra-offer" onclick="copyClientOffer(${recent.n})">Заполнить из сметы № ${recent.n}</button>`;
       html+=offerFormHTML(q)
     }else html+=`    ${sold?"":`<label class="sell-rate-lbl" for="cq-price">Цена клиенту, ₽</label>
-    <input id="cq-price" type="text" inputmode="decimal" maxlength="32" class="wh-sell-input" placeholder="Укажите цену" value="${esc(q.price)}" oninput="changeQuoteField('price',this.value)">
+    <input id="cq-price" type="text" inputmode="decimal" maxlength="32" class="wh-sell-input" placeholder="Укажите цену" data-money value="${esc(amountText(q.price))}" oninput="changeQuoteField('price',readAmount(this,event))">
     <details class="more-actions" ${q.pct||q.add?"open":""}><summary>Рассчитать по наценке</summary>
       <div class="bulk-rate-row">
         <label class="bulk-rate-field">Наценка, %<input id="cq-pct" type="text" inputmode="decimal" maxlength="8" class="edit-input" placeholder="15" value="${esc(q.pct)}" oninput="changeQuoteField('pct',this.value)"></label>
-        <label class="bulk-rate-field">Добавить, ₽<input id="cq-add" type="text" inputmode="decimal" maxlength="32" class="edit-input" placeholder="0" value="${esc(q.add)}" oninput="changeQuoteField('add',this.value)"></label>
+        <label class="bulk-rate-field">Добавить, ₽<input id="cq-add" type="text" inputmode="decimal" maxlength="32" class="edit-input" placeholder="0" data-money value="${esc(amountText(q.add))}" oninput="changeQuoteField('add',readAmount(this,event))"></label>
         <button onclick="calcClientQuote('${id}')">Рассчитать</button>
       </div>
     </details>

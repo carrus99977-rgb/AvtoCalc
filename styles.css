@@ -610,6 +610,61 @@ background:var(--card);border:1px solid var(--br);border-radius:15px;margin-bott
 }
 @media (max-width:350px){.mast{flex-wrap:wrap}.mast nav{order:3;flex:0 0 100%;justify-content:space-around}.cat-btn{font-size:12px}.rate-preset small{font-size:10px}}
 
+/* Поля сумм, сценарий курса и список для клиента */
+input[data-money]{font-variant-numeric:tabular-nums;letter-spacing:0;text-align:right}
+#price-input{font-size:20px;font-weight:580}
+#amount-dialog{margin:auto;padding:20px;width:min(380px,92vw);border:1px solid var(--br2);border-radius:16px;background:var(--card);color:var(--t0)}
+#amount-dialog::backdrop{background:rgba(0,0,0,.62)}
+#amount-dialog label{font-size:16px;font-weight:550}
+#amount-dialog input{margin:14px 0;font-size:20px;min-height:48px}
+#amount-dialog p:not(:empty){margin-bottom:12px;color:var(--neg)}
+.stock-panel{padding:14px 18px;margin:12px 0 16px;background:var(--card);border:1px solid var(--br);border-radius:15px;overflow-wrap:anywhere}
+.stock-panel .bill-head button{padding-inline:6px}
+.stock-tools [aria-expanded=true]{color:var(--gold);border-color:var(--gold)}
+.stock-panel p,.stock-panel small{color:var(--t2);font-size:13px;line-height:1.45;margin:4px 0 14px}
+.stock-panel small{display:block;font-size:12px;margin:6px 0 0}
+.scenario-fields{display:flex;align-items:flex-start;flex-wrap:wrap;gap:10px;margin-bottom:12px}
+.scenario-fields label{flex:1 1 124px;min-width:0;font-size:13px;color:var(--t2)}
+.scenario-fields input{display:block;margin-top:6px;min-height:44px}
+.scenario-fields button{margin-top:23.5px}
+.scenario-row,.list-car{padding:15px 0;border-top:1px solid var(--br)}
+.scenario-row strong,.list-car strong{font-size:16px;letter-spacing:-.02em;color:var(--t0);font-weight:550}
+.scenario-row .card-money{margin-top:8px}
+.scenario-row:last-child{padding-bottom:4px}
+.tool-check,.list-car,.list-car-price{display:flex;align-items:center;gap:10px;min-width:0}
+.tool-check{cursor:pointer;min-height:40px}
+.tool-check input{flex-shrink:0}
+.list-car{justify-content:space-between}
+.list-car-price{flex:0 0 330px;max-width:100%}
+.list-car-price label{flex:none;color:var(--t2);font-size:13px;gap:6px}
+.list-car-price input[data-money]{min-height:44px}
+.list-markup{border-top:1px solid var(--br)}
+.list-markup summary{color:var(--gold)}
+.list-message{white-space:pre-wrap;user-select:text;-webkit-user-select:text;background:var(--input);border-radius:12px;margin:14px 0;padding:16px;line-height:1.5}
+.stock-panel button:disabled{opacity:.5;cursor:default}
+.stock-panel .tools{margin:6px 0 14px}
+.list-buttons button:not(.solid){border-color:transparent;background:none;color:var(--t2)}
+@media(max-width:720px){
+  .stock-panel{padding:10px 12px}
+  .list-car{flex-direction:column;align-items:stretch;gap:3px;padding:8px 0 14px}
+  .list-car-price{flex:1;flex-wrap:wrap;gap:6px 12px}
+  .list-car-price input[data-money]{flex:1 1 153px}
+  .stock-panel .list-buttons{flex-direction:column;align-items:stretch;margin-bottom:6px}
+  .scenario-fields button{margin-top:0;flex:1 1 100%}
+  .stock-tools select{flex:1 0 100%;width:100%}
+  .stock-tools button{flex:1 0 auto}
+}
+@media(max-width:520px){
+  .edit-fields:has([data-money]),.bulk-rate-row:has([data-money]){flex-direction:column;align-items:stretch}
+  .bulk-rate-row:has([data-money])>*{flex:auto}
+  .stock-tools button{padding-inline:7px}
+}
+@media(max-width:375px){
+  .scenario-fields label,.list-car-price input[data-money]{flex-basis:100%}
+  .offer-money{flex-wrap:wrap}
+  .offer-money input[data-money]{flex:1 0 145px}
+}
+
 /* Смета клиенту */
 #quote-form{max-width:560px;padding:16px}
 #quote-form .quote-preview{font-size:13px;margin:10px 0}

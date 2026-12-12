@@ -110,6 +110,60 @@ console.log("Импорт, повтор VIN, прикидки, клиентск�
  console.log("Отказ записи и повторное сохранение продажи, правки стоимости, статуса, прайса и переоценки проверены")
 }
 
+// Ввод сумм — имитируем до/после редактирования в текстовом поле.
+{
+  const field={value:"",selectionStart:0,selectionEnd:0,hasAttribute:k=>k==="data-money",
+    setSelectionRange(start,end){this.selectionStart=start;this.selectionEnd=end}};
+  function edit(value,start,end,text,kind="insertText"){
+    field.value=value;field.setSelectionRange(start,end);
+    beforeAmountEdit({target:field});
+    if(kind==="deleteContentBackward"&&start===end)start--;
+    if(kind==="deleteContentForward"&&start===end)end++;
+    field.value=value.slice(0,start)+text+value.slice(end);field.setSelectionRange(start+text.length,start+text.length);
+    return readAmount(field,{inputType:kind})
+  }
+  for(const amount of ["1600000","16000000","160000000","16000000,50","1000000000000","999999999999.99"]){
+    field.value="";let raw="";
+    for(const d of amount){
+      const size=field.value.length;
+      raw=edit(field.value,size,size,d);assert.equal(field.selectionStart,field.value.length);
+      assert.equal(field.value,amountText(raw));assert(!raw.includes(" "))
+    }
+    assert.equal(money(raw),money(field.value));assert.equal(money(field.value),Number(amount.replace(",",".")));
+    assert.equal(field.value.split(",")[0],Math.trunc(money(raw)).toLocaleString("en-US").replaceAll(","," "))
+  }
+  assert.equal(edit("16 000 000",2,3,"","deleteByCut"),"16000000");
+  assert.equal(edit("16 000 000",3,3,"","deleteContentBackward"),"1000000");assert.equal(field.selectionStart,1);
+  assert.equal(edit("16 000 000",2,2,"","deleteContentForward"),"1600000");
+  assert.equal(edit("16 000 000",1,2,"75"),"175000000");assert.equal(field.selectionStart,3);
+  assert.equal(edit("16 000 000,50",3,6,"340"),"16340000,50");assert.equal(field.value,"16 340 000,50");
+  assert.equal(edit("16 000 000,50",11,12,"7"),"16000000,70");assert.equal(field.selectionStart,12);
+  for(const s of ["16 000 000,50","16 000 000,50","16,000,000.50","16.000.000,50","16000000.50"]){
+    assert.equal(money(edit("1 000",0,5,s,"insertFromPaste")),16000000.5);assert.equal(field.value,"16 000 000,50")
+  }
+  for(const s of ["1 2","16 00 000","139,500","16.000","12a50","-1200","1 000 000,000","1.2.3","1,0,0","1500USD","1."]){
+    assert(Number.isNaN(money(edit("",0,0,s,"insertFromPaste"))),s);assert(Number.isNaN(money(field.value)),s)
+  }
+  clean();S.rates.USD="90";S.display="100000";curClick("USD");S.sellPrice="16000000,50";
+  saveDraft();loadAll();assert(pricingHTML(9000000).includes('value="16 000 000,50"'));assert.equal(pCalc(9000000).sell,16000000.5);
+  addToWH();const sample=S.warehouse[0];sample.note="INTERNAL";sample.info.vin="EXAMPLE55555";sample.name="BMW X5 EXAMPLE55555";
+  const old=JSON.stringify(sample);
+  openRateApply("stock");S.rateApply.rates.USD="95";rRateApplyPv("USD");
+  let panel=rateApplyHTML("stock").replaceAll("\\u00a0"," ");
+  assert(panel.includes("9 000 000 ₽")&&panel.includes("9 500 000 ₽")&&panel.includes("+500 000 ₽"));
+  assert(!panel.includes("checkbox"));assert(!panel.includes("raApply()"));raApply();assert.equal(JSON.stringify(sample),old);
+  openListBuilder();lbPrice(0,"16123456,50");lbPreview();
+  const preview=S.listBuilder.preview;
+  assert(preview.includes("BMW X5")&&preview.replaceAll("\\u00a0"," ").includes("16 123 456,5 ₽"));
+  assert(!preview.includes("EXAMPLE55555")&&!preview.includes("INTERNAL")&&!preview.includes("9 000 000"));
+  let sent; navigator.share=async payload=>{sent=payload.text;throw {name:"AbortError"}};
+  lbSend();await new Promise(r=>delay(r,1));assert.equal(sent,preview);assert.equal(JSON.stringify(sample),old);
+  S.listBuilder.preview=false;lbToggle(0);assert(clientListText(S.listBuilder).includes("цена по запросу"));
+  lbPrice(0,"16400000");assert(!S.listBuilder.items[0].onRequest);
+  lbInclude(0,false);assert(!clientListText(S.listBuilder));delete navigator.share;
+  console.log("Пробелы при наборе и вставке, курсор, дробная часть, влияние курса, предпросмотр списка и цены проверены")
+}
+
 // Оба документа на одной сделке. Вывод canvas записываем в массив, без отправки.
 clean();S.rates={USD:"90",EUR:"100"};S.carInfo.vin="EXAMPLE55555";
 S.carName="BMW X5";S.carInfo.trim="M Sport";

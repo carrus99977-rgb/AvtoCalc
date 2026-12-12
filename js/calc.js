@@ -1,9 +1,17 @@
 // ===== CALC =====
 function pasteMoney(){
-const v=window.prompt("Вставьте сумму, например 150 000,50");
-if(v==null)return;
-if(!(money(v)>0)){alert(MONEY_HINT);return}
-S.display=String(money(v));rDisp()}
+  const dialog=document.getElementById("amount-dialog");
+  dialog.querySelector("form").reset();
+  dialog.querySelector("p").textContent="";
+  dialog.showModal();
+  dialog.querySelector("input").focus()
+}
+function acceptAmount(form){
+  const value=money(form.querySelector("input").value);
+  if(!(value>0)){form.querySelector("p").textContent=MONEY_HINT;return}
+  document.getElementById("amount-dialog").close();
+  S.display=String(value);rDisp()
+}
 function displayAmount(){
 const [whole,fraction]=S.display.split(".");
 return fmt(Number(whole))+(fraction==null?"":","+fraction)}
@@ -134,7 +142,7 @@ function chooseSaleCurrency(c){
 if(c===S.sellCurrency)return;
 const apply=()=>{S.sellCurrency=c;saveDraft();render()};
 if(!String(S.sellPrice).trim())return apply();
-showConfirm("Оставить число "+S.sellPrice+" и заменить "+S.sellCurrency+" на "+c+" без пересчёта?",apply,null,{yes:"СМЕНИТЬ ВАЛЮТУ",yesClass:"btn-green"})}
+showConfirm("Оставить число "+amountText(S.sellPrice)+" и заменить "+S.sellCurrency+" на "+c+" без пересчёта?",apply,null,{yes:"СМЕНИТЬ ВАЛЮТУ",yesClass:"btn-green"})}
 function togCur(c){const i=S.activeCur.indexOf(c);
 if(i>=0){if(S.sellCurrency===c&&String(S.sellPrice).trim()){alert("Цена продажи указана в "+c+". Сначала измените или очистите цену.");return}
 if(S.activeCur.length<=1){alert("Оставьте хотя бы одну валюту");return}
@@ -156,7 +164,7 @@ function prHTML(pd){
   const message=pd.invalid?MONEY_HINT:pd.noRate?"Укажите курс "+S.sellCurrency+" для расчёта цены.":"";
   return `<section class="summary-metrics">
     <div class="summary-total"><span>Себестоимость</span><strong>${fmt(pd.cost)} ₽</strong></div>
-    ${mk?`<div class="reference">По рынку ≈ $${fmt(pd.cost/mk.usd)}${mk.eur?"  ·  €"+fmt(pd.cost/mk.eur):""}</div>`:""}
+    ${mk?`<div class="reference">По рыночному курсу ≈ $${fmt(pd.cost/mk.usd)}${mk.eur?"  ·  €"+fmt(pd.cost/mk.eur):""}</div>`:""}
     ${message?`<p class="price-alert" role="alert">${esc(message)}</p>`:""}
     <div class="summary-pair"><span>${pd.byMarkup?"Цена по наценке":"Цена продажи"}</span><b>${pd.sell>0?fmt(pd.sell)+" ₽":"—"}</b></div>
     <div class="summary-total summary-profit"><span>Плановая прибыль</span><strong class="${!has?"":pd.profit>=0?"gain":"loss"}">${profit}</strong></div>
@@ -207,7 +215,7 @@ function pricingHTML(t){
     <div id="pr-results" aria-live="polite">${prHTML(pCalc(t))}</div>
     <div class="sell-box">
     <label for="price-input">Цена продажи</label>
-    <input id="price-input" type="text" inputmode="decimal" maxlength="32" class="profit-input" placeholder="Укажите цену" value="${esc(S.sellPrice)}" oninput="S.sellPrice=this.value;saveDraft();rProfit();rReceipt()">
+    <input id="price-input" type="text" inputmode="decimal" maxlength="32" class="profit-input" placeholder="Укажите цену" data-money value="${esc(amountText(S.sellPrice))}" oninput="S.sellPrice=readAmount(this,event);saveDraft();rProfit();rReceipt()">
     <div class="profit-curr-row">${[...new Set(["RUB",...S.activeCur,S.sellCurrency])].map(c=>`<button class="pcb ${S.sellCurrency===c?"a-"+curInfo(c).cls:""}" aria-pressed="${S.sellCurrency===c}" onclick="chooseSaleCurrency('${esc(c)}')">${curInfo(c).symbol} ${esc(c)}</button>`).join("")}</div>
     <div class="markup-grid">
       <label for="target-markup">Наценка</label>
@@ -223,7 +231,16 @@ function calcHTML(){
     back:["bsp()","⌫","Стереть последнюю цифру"],clear:["clr()","C","Очистить сумму"],
     paste:["pasteMoney()","Вставить","Вставить сумму"],"000":["tri('000')","000"],"00":["tri('00')","00"]
   };
-  let h=headerHTML()+settingsHTML()+`<section class="calculator">
+  let h=headerHTML()+settingsHTML()+`<dialog id="amount-dialog" aria-label="Вставить сумму">
+      <form onsubmit="event.preventDefault();acceptAmount(this)">
+        <label>Введите или вставьте сумму
+          <input type="text" class="edit-input" inputmode="decimal" maxlength="32" data-money placeholder="16 000 000" oninput="readAmount(this,event);this.form.querySelector('p').textContent=''">
+        </label>
+        <p role="alert"></p>
+        <div class="tools"><button type="button" onclick="document.getElementById('amount-dialog').close()">Отмена</button>
+          <button type="submit" class="solid">В калькулятор</button></div>
+      </form>
+    </dialog><section class="calculator">
     <button class="mobile-summary" id="mobile-summary" onclick="jumpTo('profit-panel')">${compactResult(pCalc(t))}</button>
     <div class="calc-left">
     <div class="vehicle-field">
@@ -272,7 +289,7 @@ if(S.editingEntry===i){
 h+=`<div class="entry-edit-form">
 <div style="color:var(--t3);font-size:10px;margin-bottom:6px">${esc(e.label)} — редактирование</div>
 <label class="edit-lbl">СУММА</label>
-<input type="text" inputmode="decimal" maxlength="32" class="entry-edit-input" value="${esc(S.editValue)}" oninput="S.editValue=this.value">
+<input type="text" inputmode="decimal" maxlength="32" aria-label="Сумма расхода" class="entry-edit-input" data-money value="${esc(amountText(S.editValue))}" oninput="S.editValue=readAmount(this,event)">
 <div class="profit-curr-row" style="margin-bottom:8px">
 ${[...new Set(["RUB",...S.activeCur,S.editCurr])].map(c=>`<div class="pcb ${S.editCurr===c?"a-"+curInfo(c).cls:""}"
 onclick="S.editCurr='${esc(c)}';S.editRate=S.rates['${esc(c)}']||'';render()">${curInfo(c).symbol} ${esc(c)}</div>`).join("")}</div>
