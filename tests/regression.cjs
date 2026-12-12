@@ -79,6 +79,37 @@ cancelSell();startSell(car.id);S.sellFormPrice="12000000,75";doSell(car.id);asse
 startEditSale(car.id);S.sellFormPrice="12000001,50";saveSaleEdit(car.id);assert.equal(carSellRub(car),12000001.5);
 console.log("Импорт, повтор VIN, прикидки, клиентский чек и изменение продажи проверены");
 
+// При отказе записи в хранилище нельзя закрывать форму или отправлять новые значения в облако.
+{
+ clean();S.rates.USD="90";S.display="100000";curClick("USD");S.sellPrice="11000000";addToWH();
+ const c=S.warehouse[0],key=c.id,put=localStorage.setItem,queueCard=cloudUpsert;
+ let sent=0;cloudUpsert=()=>{sent++};
+ function noSpace(attempt){
+   const cards=JSON.stringify(S.warehouse),saved=store.get("autoCalc_wh"),calls=sent;
+   localStorage.setItem=(k,v)=>{if(k==="autoCalc_wh")throw Error("quota");put(k,v)};
+   try{attempt()}finally{localStorage.setItem=put}
+   assert(storageErrors.has("склад"));assert.equal(JSON.stringify(S.warehouse),cards);
+   assert.equal(store.get("autoCalc_wh"),saved);assert.equal(sent,calls)
+ }
+ startSell(key);S.sellFormPrice="13200000";noSpace(()=>doSell(key));
+ assert.equal(S.sellingCarId,key);assert.equal(S.sellFormPrice,"13200000");
+ doSell(key);assert.equal(c.status,"sold");assert.equal(sent,1);
+ startEditSale(key);S.sellFormPrice="13200001,50";noSpace(()=>saveSaleEdit(key));
+ assert(S.sellEditMode);saveSaleEdit(key);assert.equal(carSellRub(c),13200001.5);
+ noSpace(()=>{retStock(key);confirmYes()});retStock(key);confirmYes();assert.equal(c.status,"stock");
+ startCarEdit(key);updEditEntry(0,"amount","125000");noSpace(()=>saveCarEdit(key));
+ assert.equal(S.editingCarId,key);saveCarEdit(key);assert.equal(carCost(c),11250000);
+ noSpace(()=>stockToTransit(key));stockToTransit(key);assert.equal(c.status,"transit");
+ toastAction();assert.equal(c.status,"stock");
+ openListBuilder();lbPrice(0,"13600000");S.listBuilder.items[0].onRequest=false;
+ noSpace(()=>{saveListPrices();confirmYes()});saveListPrices();confirmYes();assert.equal(c.askPrice,"13600000");
+ stockToEstimate(key);openRateApply("estimate");S.rateApply.rates.USD="98";
+ noSpace(()=>{raApply();confirmYes()});raApply();confirmYes();assert.equal(carCost(c),12250000);
+ assert(!storageErrors.size);loadAll();assert.equal(carCost(S.warehouse[0]),12250000);
+ cloudUpsert=queueCard;
+ console.log("Отказ записи и повторное сохранение продажи, правки стоимости, статуса, прайса и переоценки проверены")
+}
+
 // Оба документа на одной сделке. Вывод canvas записываем в массив, без отправки.
 clean();S.rates={USD:"90",EUR:"100"};S.carInfo.vin="EXAMPLE55555";
 S.carName="BMW X5";S.carInfo.trim="M Sport";

@@ -36,56 +36,48 @@ setTimeout(()=>document.getElementById(status==="estimate"?"est-section":status=
 function addToWH(){saveCalcAs("stock")}
 function addEstimate(){saveCalcAs("estimate")}
 function addTransit(){saveCalcAs("transit")}
-// Прикидка стала реальной покупкой: дата покупки = сегодня (прикидка могла висеть неделями,
-// а возраст стока и «заморожено» должны считаться от покупки; дату можно поправить в ПРАВКЕ)
-function estToStock(id){const car=S.warehouse.find(c=>c.id===id);if(!car||car.status!=="estimate")return;
-S.rateApply=null;const oldDate=car.date;
-car.status="stock";car.date=new Date().toISOString();
-addHist(car,"edited","прикидка → на склад");
-touch(car);saveWH();cloudUpsert(car);render();
-showToast("Машина на складе","Отменить",()=>{const c=S.warehouse.find(x=>x.id===id);if(!c)return;
-if(Array.isArray(c.history))c.history.pop(); // убираем событие перехода, добавленное этим действием
-c.status="estimate";c.date=oldDate;touch(c);saveWH();cloudUpsert(c);render()})}
+// Сначала записываем весь изменённый набор на устройстве. При ошибке исходные
+// карточки, сообщения об успехе, формы и очередь синхронизации не меняются.
+function commitCards(cards,edit){
+  if(cards.some(c=>!c||!S.warehouse.includes(c))){alert("Карточка изменилась. Откройте её заново.");return false}
+  const pending=new Map();
+  cards.forEach((car,i)=>{
+    const copy=JSON.parse(JSON.stringify(car));
+    if(edit(copy,i)===false)return;
+    touch(copy);pending.set(car,copy)
+  });
+  if(!pending.size)return true;
+  if(!saveWH(S.warehouse.map(car=>pending.get(car)||car)))return false;
+  for(const [car,copy] of pending){
+    Object.assign(car,copy);
+    delete S.carReceipts[car.id];
+    cloudUpsert(car)
+  }
+  return true
+}
 
-// Прикидка → в пути: машину купил, едет. Дата = момент отправки; заводим метку напоминания.
-function estToTransit(id){const car=S.warehouse.find(c=>c.id===id);if(!car||car.status!=="estimate")return;
-S.rateApply=null;const oldDate=car.date;
-car.status="transit";car.date=new Date().toISOString();car.transitCheckAt=car.date;
-addHist(car,"edited","прикидка → в пути");
-touch(car);saveWH();cloudUpsert(car);render();
-showToast("Машина в пути","Отменить",()=>{const c=S.warehouse.find(x=>x.id===id);if(!c)return;
-if(Array.isArray(c.history))c.history.pop(); // убираем событие перехода, добавленное этим действием
-c.status="estimate";c.date=oldDate;c.transitCheckAt=null;touch(c);saveWH();cloudUpsert(c);render()})}
-
-// Со склада обратно в прикидки (ошибочно оформил как покупку). Дату не трогаем.
-function stockToEstimate(id){const car=S.warehouse.find(c=>c.id===id);if(!car||car.status!=="stock")return;
-S.rateApply=null;
-car.status="estimate";car.transitCheckAt=null;
-addHist(car,"edited","склад → прикидка");
-touch(car);saveWH();cloudUpsert(car);render();
-showToast("Машина в прикидках","Отменить",()=>{const c=S.warehouse.find(x=>x.id===id);if(!c)return;
-if(Array.isArray(c.history))c.history.pop(); // убираем событие перехода, добавленное этим действием
-c.status="stock";touch(c);saveWH();cloudUpsert(c);render()})}
-
-// Со склада в путь (ещё не приехала). Дата = момент отправки, заводим метку напоминания.
-function stockToTransit(id){const car=S.warehouse.find(c=>c.id===id);if(!car||car.status!=="stock")return;
-S.rateApply=null;const oldDate=car.date;
-car.status="transit";car.date=new Date().toISOString();car.transitCheckAt=car.date;
-addHist(car,"edited","склад → в пути");
-touch(car);saveWH();cloudUpsert(car);render();
-showToast("Машина в пути","Отменить",()=>{const c=S.warehouse.find(x=>x.id===id);if(!c)return;
-if(Array.isArray(c.history))c.history.pop(); // убираем событие перехода, добавленное этим действием
-c.status="stock";c.date=oldDate;c.transitCheckAt=null;touch(c);saveWH();cloudUpsert(c);render()})}
-
-// В пути → на склад: машина пришла. Дата покупки/поступления = сегодня (дальше как обычный сток).
-function transitToStock(id){const car=S.warehouse.find(c=>c.id===id);if(!car||car.status!=="transit")return;
-S.rateApply=null;const oldDate=car.date,oldCheck=car.transitCheckAt;
-car.status="stock";car.date=new Date().toISOString();car.transitCheckAt=null;
-addHist(car,"edited","в пути → на склад (пришла)");
-touch(car);saveWH();cloudUpsert(car);render();
-showToast("Машина пришла — на складе","Отменить",()=>{const c=S.warehouse.find(x=>x.id===id);if(!c)return;
-if(Array.isArray(c.history))c.history.pop(); // убираем событие перехода, добавленное этим действием
-c.status="transit";c.date=oldDate;c.transitCheckAt=oldCheck;touch(c);saveWH();cloudUpsert(c);render()})}
+function moveCard(id,from,to,reason,message){
+  const car=S.warehouse.find(c=>c.id===id);
+  if(!car||car.status!==from)return;
+  const previous={status:car.status,date:car.date,transitCheckAt:car.transitCheckAt,history:car.history};
+  if(!commitCards([car],c=>{
+    c.status=to;
+    if(to!=="estimate")c.date=new Date().toISOString();
+    c.transitCheckAt=to==="transit"?c.date:null;
+    addHist(c,"edited",reason)
+  }))return;
+  const revision=car.updatedAt;
+  S.rateApply=null;render();
+  showToast(message,"Отменить",()=>{
+    if(car.updatedAt!==revision){alert("После перемещения карточка изменилась. Проверьте её перед отменой.");return}
+    if(commitCards([car],c=>Object.assign(c,previous)))render()
+  })
+}
+function estToStock(id){moveCard(id,"estimate","stock","прикидка → на склад","Машина на складе")}
+function estToTransit(id){moveCard(id,"estimate","transit","прикидка → в пути","Машина в пути")}
+function stockToEstimate(id){moveCard(id,"stock","estimate","склад → прикидка","Машина в прикидках")}
+function stockToTransit(id){moveCard(id,"stock","transit","склад → в пути","Машина в пути")}
+function transitToStock(id){moveCard(id,"transit","stock","в пути → на склад (пришла)","Машина пришла — на складе")}
 
 // Еженедельное напоминание (в приложении, при открытии): для машин «в пути» старше недели с последней
 // отметки спрашиваем «пришла или ещё в пути?». Очередь — по одной машине.
@@ -99,7 +91,7 @@ if(S.confirmAction){setTimeout(()=>askTransit(list,i),600);return}
 const car=list[i];const days=Math.max(0,Math.floor((Date.now()-(Date.parse(car.date)||Date.now()))/864e5));
 showConfirm(`🚚 «${car.name}» в пути уже ${days} дн. Машина пришла или ещё едет?`,
 ()=>{transitToStock(car.id);setTimeout(()=>askTransit(list,i+1),120)},
-()=>{const c=S.warehouse.find(x=>x.id===car.id);if(c&&c.status==="transit"){c.transitCheckAt=new Date().toISOString();touch(c);saveWH();cloudUpsert(c)}setTimeout(()=>askTransit(list,i+1),120)},
+()=>{const c=S.warehouse.find(x=>x.id===car.id);if(c&&c.status==="transit"){commitCards([c],draft=>{draft.transitCheckAt=new Date().toISOString()})}setTimeout(()=>askTransit(list,i+1),120)},
 {yes:"✅ Пришла",no:"🚚 Ещё в пути",yesClass:"btn-green"})}
 
 function startSell(id){S.carReceipts={};S.expandedCar=id;S.saleStarted=S.warehouse.find(c=>c.id===id)?.updatedAt;S.sellingCarId=id;S.editingCarId=null;S.sellEditMode=false;S.clientQuote=null;S.rateApply=null;S.sellFormPrice="";S.sellFormCurr="RUB";
@@ -142,10 +134,11 @@ function saleStr(car){const s=curInfo(car.sellCurrency);const p=fmt(parseNum(car
 return car.sellCurrency!=="RUB"?p+" → "+fmt(carSellRub(car))+" ₽":p}
 function doSell(id){const car=S.warehouse.find(c=>c.id===id);if(!car||car.status==="sold"||!priced(car))return;
 if(!validateSaleForm(car))return;
-S.rateApply=null;
+if(!commitCards([car],car=>{
 applySaleForm(car);car.status="sold";car.sellDate=sellFormDateISO(new Date().toISOString());
 addHist(car,"sold",saleStr(car));
-S.sellingCarId=null;S.sellEditMode=false;touch(car);saveWH();cloudUpsert(car);render()}
+}))return;
+S.rateApply=null;S.sellingCarId=null;S.sellEditMode=false;render()}
 // изменить цену уже проданной: статус и дату продажи не трогаем
 function startEditSale(id){S.carReceipts={};const car=S.warehouse.find(c=>c.id===id);if(!car)return;
 S.saleStarted=car.updatedAt;S.sellingCarId=id;S.sellEditMode=true;S.editingCarId=null;S.clientQuote=null;S.rateApply=null;
@@ -154,30 +147,35 @@ S.sellFormRate=car.sellCurrency!=="RUB"?String(carSellRate(car)||""):"";
 S.sellFormDate=car.sellDate?isoToDateInput(car.sellDate):todayStr();render()}
 function saveSaleEdit(id){const car=S.warehouse.find(c=>c.id===id);if(!car||car.status!=="sold")return;
 if(!validateSaleForm(car))return;
+if(!commitCards([car],car=>{
 const was=saleStr(car),wasD=car.sellDate; // фиксируем «было» до применения новых значений
 applySaleForm(car);
 car.sellDate=sellFormDateISO(car.sellDate); // продал вчера, внёс сегодня — правится и дата
 const now=saleStr(car),dCh=isoToDateInput(wasD||"")!==isoToDateInput(car.sellDate||"");
 if(now!==was||dCh)addHist(car,"priceEdit",
 (now!==was?was+" → "+now:"")+(dCh?(now!==was?" · ":"")+"дата: "+(wasD?dShort(wasD):"—")+" → "+(car.sellDate?dShort(car.sellDate):"—"):""));
-S.sellingCarId=null;S.sellEditMode=false;touch(car);saveWH();cloudUpsert(car);render()}
+}))return;
+S.rateApply=null;S.sellingCarId=null;S.sellEditMode=false;render()}
 function delCar(id){showConfirm("Удалить машину из базы?",()=>{
 const idx=S.warehouse.findIndex(c=>c.id===id);if(idx<0)return;
 const removed=S.warehouse[idx];const receipt=S.carReceipts[id];
 S.warehouse.splice(idx,1);
 if(!saveWH()){S.warehouse.splice(idx,0,removed);return}
 cloudDelete(id);
-if(S.expandedCar===id)S.expandedCar=null;if(S.clientQuote&&S.clientQuote.id===id)S.clientQuote=null;S.rateApply=null;delete S.carReceipts[id];saveWH();render();
+if(S.expandedCar===id)S.expandedCar=null;if(S.clientQuote&&S.clientQuote.id===id)S.clientQuote=null;S.rateApply=null;delete S.carReceipts[id];render();
 showToast("Машина удалена","Отменить",()=>{
-S.warehouse.splice(Math.min(idx,S.warehouse.length),0,removed);
-if(receipt)S.carReceipts[id]=receipt;touch(removed);cloudUpsert(removed);saveWH();render()})})}
+if(S.warehouse.some(c=>c.id===id))return;
+const next=S.warehouse.slice();touch(removed);next.splice(Math.min(idx,next.length),0,removed);
+if(!saveWH(next))return;
+S.warehouse=next;if(receipt)S.carReceipts[id]=receipt;cloudUpsert(removed);render()})})}
 function retStock(id){showConfirm("Вернуть машину на склад? Данные продажи будут стёрты.",()=>{
 const car=S.warehouse.find(c=>c.id===id);if(!car)return;
-S.sellingCarId=null;S.sellEditMode=false;S.rateApply=null; // закрыть форму правки цены, иначе СОХРАНИТЬ запишет данные продажи на сток
+if(!commitCards([car],car=>{
 car.status="stock";car.sellPrice="";car.sellCurrency="RUB";car.sellDate=null;
 car.sellRates=null;car.sellEurRate="";car.sellUsdRate="";
 addHist(car,"returned","");
-touch(car);saveWH();cloudUpsert(car);render()})}
+}))return;
+S.sellingCarId=null;S.sellEditMode=false;S.rateApply=null;render()})}
 function togExp(id){S.carReceipts={};S.expandedCar=S.expandedCar===id?null:id;S.sellingCarId=null;S.sellEditMode=false;S.histOpen=false;S.clientQuote=null;S.rateApply=null;S.listBuilder=null;
 if(S.editingCarId!==id)S.editingCarId=null;render()}
 function togHist(){S.histOpen=!S.histOpen;render()}
@@ -238,7 +236,7 @@ const sel=ra.items.filter(it=>!it.off).map(it=>S.warehouse.find(c=>c.id===it.id)
 if(!sel.length){alert("Нет отмеченных машин с валютными позициями под этот курс");return}
 showConfirm(`Применить рыночный курс к ${sel.length} маш.? Курс всех валютных позиций будет перебит, себестоимость пересчитается.`,()=>{
 const undo=[]; // снимок только реально изменённых машин
-sel.forEach(car=>{const old=carCost(car);
+if(!commitCards(sel,car=>{const old=carCost(car);
 // «было» берём из самих позиций (e.rate) — как показывает чип и как считает себестоимость; car.rates мог отстать
 const oldR={};car.entries.forEach(e=>{if(e.currency!=="RUB"&&!(e.currency in oldR)){const v=numStr(e.rate);if(v)oldR[e.currency]=v}});
 const before={id:car.id,entries:JSON.parse(JSON.stringify(car.entries)),rates:{...(car.rates||{})},
@@ -249,20 +247,19 @@ car.entries.forEach(e=>{if(e.currency!=="RUB"&&pr[e.currency]>0){const nr=numStr
 if(!car.rates)car.rates={};const used=new Set(car.entries.map(e=>e.currency));
 Object.keys(pr).forEach(k=>{if(used.has(k)){const nr=numStr(pr[k]);if(car.rates[k]!==nr){car.rates[k]=nr;mut=true}}});
 car.eurRate=car.rates.EUR||"";car.usdRate=car.rates.USD||"";
-if(!mut)return; // курс уже такой — не пишем историю и не синкаем
+if(!mut)return false; // курс уже такой — не пишем историю и не синкаем
 undo.push(before);
 const nw=carCost(car),d=Math.round(nw)-Math.round(old);
 // показываем какой курс был → стал (по каждой применённой валюте)
 const sym={USD:"$",EUR:"€"},rc=[];["USD","EUR"].forEach(k=>{if(pr[k]>0&&used.has(k)){const o=numStr(oldR&&oldR[k]||""),n=numStr(pr[k]);if(o!==n)rc.push((sym[k])+" "+(o?fmtRate(Number(o)):"—")+"→"+fmtRate(Number(n)))}});
 addHist(car,"edited","рыночный курс"+(rc.length?" "+rc.join(", "):"")+": "+fmt(nw)+" ₽"+(d?" ("+(d>0?"+":"")+fmt(d)+")":""));
-touch(car);cloudUpsert(car)});
-saveWH();S.rateApply=null;render();
+}))return;
+S.rateApply=null;render();
 if(!undo.length){showToast("Курс уже такой — ничего не изменилось");return}
+const applied=undo.map(s=>sel.find(c=>c.id===s.id)),versions=applied.map(c=>c.updatedAt);
 showToast("Курс применён к "+undo.length+" маш.","Отменить",()=>{
-undo.forEach(s=>{const c=S.warehouse.find(x=>x.id===s.id);if(!c)return;
-c.entries=s.entries;c.rates=s.rates;c.eurRate=s.eurRate;c.usdRate=s.usdRate;c.history=s.history;
-touch(c);cloudUpsert(c)}); // touch (не старый updatedAt) — иначе отмена проиграет LWW другому устройству
-saveWH();render()})})}
+if(applied.some((c,i)=>c.updatedAt!==versions[i])){alert("После переоценки данные изменились. Проверьте прикидки.");return}
+if(commitCards(applied,(c,i)=>Object.assign(c,undo[i])))render()})})}
 function rateApplyHTML(forScope){const ra=S.rateApply;if(!ra)return"";
 if(forScope&&ra.scope!==forScope)return""; // панель показываем в своём разделе (склад/прикидки)
 const byId={};raCars(ra.scope).forEach(c=>byId[c.id]=c);
@@ -364,6 +361,7 @@ if(!S.editCarEntries.length){alert("Добавьте расход");return}
 if(!String(S.editName||"").trim()){alert("Введите название авто");return}
 for(const e of S.editCarEntries){if(!(money(e.amount)>0)){alert(MONEY_HINT);return}
 if(e.currency!=="RUB"&&!(inputRate(e.rate)>0)){alert("Проверьте курсы — есть пустые");return}}
+if(!commitCards([car],car=>{
 const oldCost=carCost(car); // себестоимость до правки — для истории
 // снимок ДО перезаписи — чтобы в истории показать что именно менялось (курсы, суммы позиций).
 // rate с тем же фолбэком, что в редакторе (легаси-курс мог лежать в car.rates) — иначе фантом «—→X».
@@ -392,7 +390,8 @@ const parts=editDiffNote(oldEntriesSnap,car.entries); // что именно м�
 if(car.name!==oldNameSnap)parts.unshift("название");
 let det=parts.join(" · ");if(det.length>88)det=det.slice(0,87)+"…"; // оставляем место для итоговой суммы (лимит 120)
 addHist(car,"edited",(det?det+" · ":"")+fmt(newCost)+" ₽"+(dCost?" ("+(dCost>0?"+":"")+fmt(dCost)+")":""));}
-S.editingCarId=null;S.editCarEntries=null;touch(car);saveWH();cloudUpsert(car);render()}
+}))return;
+S.editingCarId=null;S.editCarEntries=null;render()}
 function updEditEntry(i,field,val){if(!S.editCarEntries)return;S.editCarEntries[i][field]=val;
 if(field==="rate"){const e=S.editCarEntries[i];S.bulkBefore.delete(e);e.source="Вручную";syncBulkRates()}updEditCost()}
 function updEditCost(){if(!S.editCarEntries)return;

@@ -69,8 +69,8 @@ S.curCat=Number.isInteger(dd.curCat)&&CATS[dd.curCat]?dd.curCat:0;S.sellPrice=dd
 S.carInfo=normCarInfo(dd.carInfo);
 S.sellCurrency=CUR[dd.sellCurrency]?dd.sellCurrency:"RUB"}}catch(e){}
 }
-function saveWH(){if(_whBlockOverwrite)return storageState("склад",false); // склад повреждён и резерв не сохранён — не затираем сырьё
-try{localStorage.setItem("autoCalc_wh",JSON.stringify(S.warehouse));return storageState("склад",true)}
+function saveWH(cards=S.warehouse){if(_whBlockOverwrite)return storageState("склад",false); // склад повреждён и резерв не сохранён — не затираем сырьё
+try{localStorage.setItem("autoCalc_wh",JSON.stringify(cards));return storageState("склад",true)}
 catch(e){return storageState("склад",false)}}
 function saveDraft(){try{localStorage.setItem("autoCalc_draft",JSON.stringify({
 carName:S.carName,display:S.display,rateSources:S.rateSources,rates:S.rates,activeCur:S.activeCur,

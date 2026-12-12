@@ -112,10 +112,13 @@ if(price!==car.askPrice)changes.push({car,price,it})}
 if(!changes.length){showToast("Нет новых цен");return}
 showConfirm("Сохранить новые цены в карточках ("+changes.length+")? Позиции по запросу не изменятся.",()=>{
 if(S.listBuilder!==lb||changes.some(x=>x.car.updatedAt!==x.it.version||!S.warehouse.includes(x.car)))return;
-for(const {car,price,it} of changes){
+if(!commitCards(changes.map(x=>x.car),(car,i)=>{
+const price=changes[i].price;
 addHist(car,"edited","Цена клиенту "+(car.askPrice||"—")+" → "+price+" ₽");
-car.askPrice=price;car.quote=null;touch(car);it.version=car.updatedAt;cloudUpsert(car)}
-if(saveWH())showToast("Цены сохранены");
+car.askPrice=price;car.quote=null
+}))return;
+for(const {car,it} of changes)it.version=car.updatedAt;
+showToast("Цены сохранены");
 render()})}
 function listBuilderHTML(){
 const lb=S.listBuilder;if(!lb)return"";
