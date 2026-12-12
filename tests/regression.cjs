@@ -154,11 +154,16 @@ console.log("Клиентский и внутренний PNG, цена, при�
 clean();const offlineFetch=fetch;navigator.onLine=true;
 assert(ratePanel().includes("fetchCbr()")&&ratePanel().includes("fetchMarket()")&&ratePanel().includes("fetchUsdt()"));
 let calls=[];
+const requestsForRates=[];
+const testFetch=mock=>async(url,opts)=>{
+ requestsForRates.push([url,opts.credentials,opts.referrerPolicy]);
+ return mock(url)
+};
 const response=d=>({ok:true,json:async()=>d,headers:{get:()=>null}});
-fetch=async u=>{calls.push(u);return response({usd:84,eur:96,ts:Date.now()})};
+fetch=testFetch(u=>{calls.push(u);return response({usd:84,eur:96,ts:Date.now()})});
 _mkCache=null;await Promise.all([loadMarketShared(),loadMarketShared()]);assert.equal(calls.length,1);assert.equal(S.rates.USD,"90.1234");
 await fetchMarket();assert.deepEqual(S.rates,{USD:"84",EUR:"96"});
-fetch=async()=>response({usdt:87.7654});await fetchUsdt();assert.deepEqual(S.rates,{USD:"87.7654",EUR:"96"});
+fetch=testFetch(()=>response({usdt:87.7654}));await fetchUsdt();assert.deepEqual(S.rates,{USD:"87.7654",EUR:"96"});
 let release;fetch=()=>new Promise(res=>{release=res});const slow=fetchUsdt();manualRate("USD","89,12");release(response({usdt:99}));await slow;
 assert.equal(S.rates.USD,"89,12");
 const reference={Date:"2020-01-03",Valute:{USD:{Nominal:10,Value:833.533},EUR:{Nominal:1,Value:92.58}}};
@@ -166,7 +171,12 @@ chooseRateDate("2020-01-04");calls=[];
 fetch=async u=>{calls.push(u);return response(reference)};await fetchCbr();
 assert.deepEqual(calls,["/api/cbr?date=2020-01-04"]);assert.deepEqual(S.rates,{USD:"83.3533",EUR:"92.58"});
 assert(S.cbrInfo.includes("2020-01-03")&&S.cbrInfo.includes("2020-01-04"));
-chooseRateDate("2020-01-05");fetch=async u=>{if(u.startsWith("/api/"))throw Error("timeout");return response(reference)};await fetchCbr();assert(rateSource("USD").includes("Зеркало"));
+chooseRateDate("2020-01-05");fetch=testFetch(u=>{if(u.startsWith("/api/"))throw Error("timeout");return response(reference)});await fetchCbr();assert(rateSource("USD").includes("Зеркало"));
+assert.deepEqual(requestsForRates,[
+ ["/api/market","same-origin","no-referrer"],["/api/usdt","same-origin","no-referrer"],
+ ["/api/cbr?date=2020-01-05","same-origin","no-referrer"],
+ ["https://www.cbr-xml-daily.ru/archive/2020/01/05/daily_json.js","omit","no-referrer"]
+]);
 chooseRateDate("2020-01-06");fetch=async()=>response({...reference,Date:"2020-01-07"});await fetchCbr();
 assert(S.cbrInfo.includes("не изменены"));assert.equal(S.rates.EUR,"92.58");
 fetch=async()=>response({usdt:"Infinity"});await fetchUsdt();assert.equal(S.rates.USD,"83.3533");

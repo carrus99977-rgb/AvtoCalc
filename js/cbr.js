@@ -2,6 +2,12 @@
 // начатого ранее запроса. Для уже добавленных оплат требуется подтверждение.
 const _API_BASE="";
 const MARKET_API=_API_BASE+"/api/market",USDT_API=_API_BASE+"/api/usdt";
+// Защищённое превью требует сессию для собственных API. Внешним
+// поставщикам и зеркалу не передаём ни cookie, ни адрес страницы.
+function requestQuoteData(url,timeout){
+  return fetch(url,{signal:AbortSignal.timeout(timeout),referrerPolicy:"no-referrer",
+    credentials:url.startsWith("/api/")?"same-origin":"omit"})
+}
 const RATES_TTL=600000;
 let _mkCache=null,_usdtCache=null,_cbrCache=null,rateRevision=0;
 const ratePromises=new Map();
@@ -45,7 +51,7 @@ async function loadCbr(day){
     const sources=[[_API_BASE+"/api/cbr?date="+day,"Банк России",7200],[cbrUrl(day),"Зеркало ЦБ",4800]];
     for(const [url,source,timeout] of sources){
       try{
-        const r=await fetch(url,{signal:AbortSignal.timeout(timeout),credentials:"omit",referrerPolicy:"no-referrer"});
+        const r=await requestQuoteData(url,timeout);
         if(!r.ok)continue;
         const data=await r.json(),actual=String(data.Date||"").slice(0,10);
         if(!validDay(actual)||actual>day||Date.parse(day)-Date.parse(actual)>14*86400000)continue;
@@ -87,7 +93,7 @@ function loadUsdtShared(){
   })
 }
 async function loadMarketData(){
-const r=await fetch(MARKET_API,{credentials:"omit",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(10000)});
+const r=await requestQuoteData(MARKET_API,10000);
 if(!r.ok)throw new Error("market http "+r.status);
 const d=await r.json();
 const v=Number(d&&d.usd);
@@ -113,7 +119,7 @@ S.cbrInfo=`✓ ${d.src||"Камкомбанк (продажа)"} ${t} · $ ${fmt
 saveDraft();render();offerRecalc()}
 
 async function loadUsdtData(){
-const r=await fetch(USDT_API,{credentials:"omit",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(10000)});
+const r=await requestQuoteData(USDT_API,10000);
 if(!r.ok)throw new Error("usdt http "+r.status);
 const d=await r.json();const v=Number(d&&d.usdt);
 if(!(inputRate(v)>0))throw new Error("нет курса USDT");
