@@ -747,3 +747,14 @@ input[data-money]{font-variant-numeric:tabular-nums;letter-spacing:0;text-align:
 .copy-line.bad strong,.sync-head #copy-warning{color:var(--warn)}
 .copy-status p{font-size:11px;margin:6px 0}
 .sync-head #copy-warning:not([hidden]){text-decoration:underline;text-underline-offset:3px}
+
+/* Вход на личном устройстве */
+.login-form input.wh-sell-input{height:46px;margin:0 0 10px}
+.remember-device{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px;line-height:1.35;color:var(--t0);cursor:pointer}
+.remember-device input[type=checkbox]{flex-shrink:0;width:20px;height:20px;margin:0}
+#remember-hint,.remember-info{display:block;color:var(--t2);font-size:13px;line-height:1.45}
+#remember-hint{margin:0 0 16px 30px}
+.remember-info{margin:12px 0}
+.login-actions{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.login-actions button{flex:1 1 124px;font-size:15px}
+.auth-retry{width:100%;margin-bottom:14px}
