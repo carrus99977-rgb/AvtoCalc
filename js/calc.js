@@ -23,9 +23,9 @@ const cat=CATS[S.curCat];
 const rate=cid==="RUB"?"":numStr(S.rates[cid]);
 S.entries.push({category:cat.id,label:cat.label,icon:cat.icon,amount:a,currency:cid,rate,source:rateSource(cid)});
 S.display="0";if(S.curCat<CATS.length-1)S.curCat++;
-S.showReceipt=false;S.receiptImage=null;saveDraft();render()}
+S.showReceipt=false;saveDraft();render()}
 function delEntry(i){const removed=S.entries[i];S.entries.splice(i,1);
-S.showReceipt=false;S.receiptImage=null;S.editingEntry=null;saveDraft();render();
+S.showReceipt=false;S.editingEntry=null;saveDraft();render();
 showToast("Позиция удалена","Отменить",()=>{
 S.entries.splice(Math.min(i,S.entries.length),0,removed);S.editingEntry=null;saveDraft();render()})}
 function startEdit(i){const e=S.entries[i];S.editingEntry=i;S.editValue=String(e.amount);S.editCurr=e.currency;
@@ -37,12 +37,13 @@ if(S.editCurr!=="RUB"&&!(inputRate(S.editRate)>0)){alert("Введите кур�
 if(S.entries[i].currency!==S.editCurr||numStr(S.entries[i].rate)!==numStr(S.editRate))S.entries[i].source=S.editCurr==="RUB"?"":"Вручную";
 S.entries[i].amount=v;S.entries[i].currency=S.editCurr;
 S.entries[i].rate=S.editCurr==="RUB"?"":numStr(S.editRate||"");
-S.editingEntry=null;S.showReceipt=false;S.receiptImage=null;saveDraft();render()}
-function printR(){const pd=pCalc(totR(S.entries,S.rates));if(pd.invalid||pd.noRate){alert("Проверьте цену и курс продажи");return}S.showReceipt=true;S.receiptImage=null;render();
+S.editingEntry=null;S.showReceipt=false;saveDraft();render()}
+function printR(){const error=calcReceiptError();if(error){alert(error);return}S.showReceipt=true;render();
 setTimeout(()=>document.getElementById("receipt-section")?.scrollIntoView({behavior:"smooth"}),100)}
-function rDisp(){saveDraft();const el=document.getElementById("calc-display");if(!el)return render();
+function rDisp(){saveDraft();if(S.showReceipt)rReceipt();const el=document.getElementById("calc-display");if(!el)return render();
 const l=S.display.length;el.style.fontSize=(l>12?24:l>8?30:36)+"px";el.textContent=displayAmount()}
 function rProfit(){const t=totR(S.entries,S.rates);
+const mobile=document.getElementById("mobile-summary");if(mobile)mobile.innerHTML=compactResult(pCalc(t));
 const el=document.getElementById("pr-results");if(el)el.innerHTML=prHTML(pCalc(t))}
 // живое обновление открытого HTML-чека (меняешь цену/наценку — чек пересчитывается сразу)
 function rReceipt(){const el=document.getElementById("receipt-section");
@@ -102,9 +103,9 @@ if(sig===_recalcSkip)return; // на этот же курс уже ответи�
 const txt=ch.map(x=>(sym[x.c]||x.c)+" "+x.olds.map(o=>fmtRate(Number(o))).join(" / ")+" → "+fmtRate(Number(x.nr))).join(", ");
 showConfirm("Курс изменился: "+txt+". Пересчитать уже добавленные позиции по новому курсу? «Оставить» — позиции останутся по прежнему курсу, новый будет только у следующих.",
 ()=>{ch.forEach(x=>{S.entries.forEach(e=>{if(e.currency===x.c){e.rate=x.nr;e.source=rateSource(x.c)}})});
-_recalcSkip="";S.showReceipt=false;S.receiptImage=null;saveDraft();render()},
+_recalcSkip="";S.showReceipt=false;saveDraft();render()},
 ()=>{_recalcSkip=sig},{yes:"ПЕРЕСЧИТАТЬ",no:"ОСТАВИТЬ",yesClass:"btn-green"})}
-function clearRates(){S.rateSources={};S.activeCur.forEach(c=>S.rates[c]="");
+function clearRates(){rateRevision++;S.cbrBusy=false;S.rateSources={};S.activeCur.forEach(c=>S.rates[c]="");
 S.cbrDate="";S.cbrInfo="";saveDraft();render()}
 
 // выбор цвета кузова/салона в калькуляторе (свотч или палитра); "" — сброс. После выбора пикер сворачиваем.
@@ -117,9 +118,9 @@ function clearCalc(){
 const snap={carName:S.carName,entries:S.entries,display:S.display,curCat:S.curCat,
 sellPrice:S.sellPrice,targetMarkup:S.targetMarkup,sellCurrency:S.sellCurrency,carInfo:{...S.carInfo}};
 showConfirm("Очистить расчёт? Название, данные авто, позиции и цена продажи будут стёрты (курсы останутся).",()=>{
-S.carName="";S.entries=[];S.display="0";S.curCat=0;
+rateRevision++;S.cbrBusy=false;S.carName="";S.entries=[];S.display="0";S.curCat=0;
 S.sellPrice="";S.targetMarkup="";S.sellCurrency="RUB";S.carInfo=normCarInfo(null);
-S.showReceipt=false;S.receiptImage=null;S.editingEntry=null;
+S.showReceipt=false;S.editingEntry=null;
 saveDraft();render();
 showToast("Расчёт очищен","Отменить",()=>{
 S.carName=snap.carName;S.entries=snap.entries;S.display=snap.display;S.curCat=snap.curCat;
@@ -138,94 +139,138 @@ function togCur(c){const i=S.activeCur.indexOf(c);
 if(i>=0){if(S.sellCurrency===c&&String(S.sellPrice).trim()){alert("Цена продажи указана в "+c+". Сначала измените или очистите цену.");return}
 if(S.activeCur.length<=1){alert("Оставьте хотя бы одну валюту");return}
 S.activeCur.splice(i,1);if(S.sellCurrency===c)S.sellCurrency="RUB"}
-else{S.activeCur.push(c);S.activeCur=Object.keys(CUR).filter(k=>S.activeCur.includes(k))}
+else{S.activeCur.push(c);S.activeCur=DEFAULT_ACTIVE.filter(k=>S.activeCur.includes(k))}
 saveDraft();render()}
 
-function prHTML(pd){const hs=pd.sell>0,ip=pd.profit>=0,c=!hs?"ntl":ip?"pos":"neg",
-bw=!hs?0:Math.min(Math.abs(pd.markup),100),bc=!hs?"#333":ip?"var(--pos)":"var(--neg)";
-const mk=pd.cost>0?marketRates():null; // справочный эквивалент по рыночному курсу банка
-return`${pd.invalid?`<div role="alert" style="color:var(--warn)">${MONEY_HINT}</div>`:""}${pd.noRate?`<div style="color:var(--warn);font-size:10px;text-align:right;margin-bottom:4px">⚠ Нет курса ${esc(S.sellCurrency)} — цена продажи не учтена. Задайте курс в «Текущие курсы валют».</div>`:""}
-<div class="pr-row"><span class="pr-lbl">Себестоимость</span><span class="pr-val ntl">${fmt(pd.cost)} ₽</span></div>
-${mk?`<div style="text-align:right;color:var(--t4);font-size:9px;margin-top:-4px">≈ ${fmt(pd.cost/mk.usd)} $${mk.eur?` · ${fmt(pd.cost/mk.eur)} €`:""} по рынку</div>`:""}
-<div class="pr-row"><span class="pr-lbl">${pd.byMarkup?"Цена по наценке "+esc(S.targetMarkup)+"%":"Цена продажи"}</span><span class="pr-val ${c}">${hs?fmt(pd.sell)+" ₽":"—"}</span></div>
-<div class="pr-row"><span class="pr-lbl">Прибыль</span><span class="pr-val ${c}">${hs?(ip?"+":"")+fmt(pd.profit)+" ₽":"—"}</span></div>
-<div class="pr-row"><span class="pr-lbl">Наценка</span><span class="pr-val ${c}">${hs?(ip?"+":"")+fmtD(pd.markup,1)+"%":"—"}</span></div>
-<div class="pr-row"><span class="pr-lbl">Маржа</span><span class="pr-val ${c}">${hs?(ip?"+":"")+fmtD(pd.margin,1)+"%":"—"}</span></div>
-<div class="pr-bar"><div class="pr-bar-bg"><div class="pr-bar-fill" style="width:${bw}%;background:${bc}"></div></div>
-<div class="pr-bar-labels"><span>0%</span><span>50%</span><span>100%</span></div></div>
-<div class="pr-big"><div class="big-pct ${c}">${hs?(ip?"+":"")+fmtD(pd.markup,1)+"%":"—"}</div><div class="big-lbl">НАЦЕНКА</div></div>`}
+function signedMoney(value){return (value>0?"+":"")+fmt(value)+" ₽"}
+function jumpTo(id){
+  document.getElementById(id)?.scrollIntoView({behavior:"smooth",block:"start"})
+}
+function compactResult(pd){
+  return `<span>Себестоимость <b>${fmt(pd.cost)} ₽</b></span>
+    <span>Прибыль <b class="${pd.sell>0?pd.profit>=0?"gain":"loss":""}">${pd.sell>0&&pd.cost>0?signedMoney(pd.profit):"—"}</b></span>`
+}
+function prHTML(pd){
+  const has=pd.sell>0&&pd.cost>0,profit=has?signedMoney(pd.profit):"—";
+  const mk=pd.cost>0?marketRates():null;
+  const message=pd.invalid?MONEY_HINT:pd.noRate?"Укажите курс "+S.sellCurrency+" для расчёта цены.":"";
+  return `<section class="summary-metrics">
+    <div class="summary-total"><span>Себестоимость</span><strong>${fmt(pd.cost)} ₽</strong></div>
+    ${mk?`<div class="reference">По рынку ≈ $${fmt(pd.cost/mk.usd)}${mk.eur?"  ·  €"+fmt(pd.cost/mk.eur):""}</div>`:""}
+    ${message?`<p class="price-alert" role="alert">${esc(message)}</p>`:""}
+    <div class="summary-pair"><span>${pd.byMarkup?"Цена по наценке":"Цена продажи"}</span><b>${pd.sell>0?fmt(pd.sell)+" ₽":"—"}</b></div>
+    <div class="summary-total summary-profit"><span>Плановая прибыль</span><strong class="${!has?"":pd.profit>=0?"gain":"loss"}">${profit}</strong></div>
+    <div class="summary-ratios">
+      <span>Маржа <b>${has?fmtD(pd.margin,2)+"%":"—"}</b></span>
+      <span>Наценка <b>${has?fmtD(pd.markup,2)+"%":"—"}</b></span>
+    </div>
+  </section>`
+}
+function headerHTML(){
+  return `<header class="mast">
+    <a class="wordmark" href="#app" aria-label="AvtoCalc">
+      <svg viewBox="0 0 36 28" aria-hidden="true"><path d="M3 23a15 15 0 1 1 30 0M18 19l9-10" stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none"/><circle cx="18" cy="19" r="3" fill="currentColor"/></svg>
+      Avto<span>Calc</span></a>
+    <nav><button onclick="jumpTo('inventory')">Склад</button>
+    <button onclick="jumpTo('sold-section')">Проданные</button>
+    <button onclick="jumpTo('stats-section')">Итоги</button></nav>
+    <button class="prefs" aria-label="Настройки и резервные копии" title="Настройки" onclick="togglePreferences()">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 7h6m4 0h8M3 17h10m4 0h4"/><circle cx="11" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg></button>
+  </header>`
+}
+function ratePanel(){
+  const sources=[["market","Рынок","fetchMarket"],["cbr","ЦБ РФ","fetchCbr"],["usdt","USDT","fetchUsdt"]];
+  return `<section class="rate-panel" aria-label="Курсы валют">
+    <div class="rate-presets">
+      ${sources.map(([key,label,fn])=>`<button type="button" onclick="${fn}()" class="rate-preset">
+      <b>${label}</b><small id="hint-${key}">${sourceHint(key)}</small></button>`).join("")}
+      <button class="rate-more" aria-label="Курс на дату и валюты" aria-expanded="${!!S.showSettings}" onclick="S.showSettings=!S.showSettings;render()">
+      <svg width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v5m10-5v5M3 11h18"/></svg>
+      <small>Дата</small></button>
+    </div>
+    ${S.showSettings?`<div class="rate-options">
+      <label>Дата ЦБ <input type="date" class="cbr-date" min="1999-01-01" value="${esc(S.cbrDate||rateDay())}" max="${rateDay()}" onchange="chooseRateDate(this.value)"></label>
+      <button onclick="fetchCbr()">Загрузить курс</button>
+      <div class="rate-currencies">${["USD","EUR"].map(c=>`<button aria-pressed="${S.activeCur.includes(c)}" onclick="togCur('${c}')">${S.activeCur.includes(c)?"✓ ":""}${c}</button>`).join("")}
+      <button onclick="clearRates()">Очистить курсы</button></div>
+    </div>`:""}
+    <div class="fx-fields">${["USD","EUR"].filter(c=>S.activeCur.includes(c)).map(c=>`<label class="fx-field ${curInfo(c).cls}">
+      <span>${c} / ₽</span><input aria-label="Рублей за 1 ${c}" type="text" inputmode="decimal" maxlength="24" placeholder="Курс" value="${esc(S.rates[c]||"")}" oninput="manualRate('${c}',this.value)" onchange="offerRecalc()">
+      <small id="source-${c}">${S.rates[c]?esc(S.rateSources?.[c]||"Из черновика"):"Курс не задан"}</small></label>`).join("")}
+    </div>
+    <div role="status" id="cbr-info">${esc(S.cbrInfo)||"Выберите источник или введите свой курс"}</div>
+  </section>`
+}
+function pricingHTML(t){
+  return `<section class="profit-box" id="profit-panel">
+    <div class="bill-head"><h2>Расчёт сделки</h2><span>${new Set(S.entries.map(e=>e.category)).size} из ${CATS.length} статей</span></div>
+    <div id="pr-results" aria-live="polite">${prHTML(pCalc(t))}</div>
+    <div class="sell-box">
+    <label for="price-input">Цена продажи</label>
+    <input id="price-input" type="text" inputmode="decimal" maxlength="32" class="profit-input" placeholder="Укажите цену" value="${esc(S.sellPrice)}" oninput="S.sellPrice=this.value;saveDraft();rProfit();rReceipt()">
+    <div class="profit-curr-row">${[...new Set(["RUB",...S.activeCur,S.sellCurrency])].map(c=>`<button class="pcb ${S.sellCurrency===c?"a-"+curInfo(c).cls:""}" aria-pressed="${S.sellCurrency===c}" onclick="chooseSaleCurrency('${esc(c)}')">${curInfo(c).symbol} ${esc(c)}</button>`).join("")}</div>
+    <div class="markup-grid">
+      <label for="target-markup">Наценка</label>
+      <input id="target-markup" aria-label="Целевая наценка в процентах" type="text" inputmode="decimal" maxlength="8" class="profit-input" placeholder="%" value="${esc(S.targetMarkup)}" oninput="S.targetMarkup=this.value;saveDraft();rTarget();rProfit();rReceipt()">
+      <button onclick="applyTarget()">В цену ↑</button><output id="tgt-out">${targetHTML(t)}</output>
+    </div></div></section>`
+}
 
 function calcHTML(){
-const t=totR(S.entries,S.rates);
-const l=S.display.length,fs=l>12?24:l>8?30:36;
-let h=`<div class="header"><h1>🚗 Авто Калькулятор</h1><p>Расчёт себестоимости импортного автомобиля</p></div>
-<div class="jump-row">
-<div class="jump-chip" onclick="toggleTheme()">${S.theme==="light"?"🌙 ТЁМНАЯ":"☀️ СВЕТЛАЯ"}</div>
-<div class="jump-chip" onclick="document.getElementById('wh-section')?.scrollIntoView({behavior:'smooth'})">🏭 Склад</div>
-<div class="jump-chip" onclick="document.getElementById('sold-section')?.scrollIntoView({behavior:'smooth'})">💰 Проданные</div>
-<div class="jump-chip" onclick="document.getElementById('stats-section')?.scrollIntoView({behavior:'smooth'})">📈 Статистика</div></div>
-<input type="text" class="car-name-input" placeholder="Название авто (напр. BMW X5 2023)" value="${esc(S.carName)}"
-oninput="S.carName=this.value;saveDraft()">
-<div class="coll-box"><div class="coll-header" onclick="S.showCarInfo=!S.showCarInfo;render()">
-<span>🚗 Данные авто${carSpecsStr(S.carInfo)||S.carInfo.vin||S.carInfo.trim||S.carInfo.body||S.carInfo.inter?" ✓":""}</span><span class="coll-arrow" style="transform:rotate(${S.showCarInfo?180:0}deg)">▾</span></div>
-${S.showCarInfo?`<div class="coll-body">
+  const t=totR(S.entries,S.rates);
+  const keys=["7","8","9","back","4","5","6","clear","1","2","3","paste","000","0",".","00"];
+  const special={
+    back:["bsp()","⌫","Стереть последнюю цифру"],clear:["clr()","C","Очистить сумму"],
+    paste:["pasteMoney()","Вставить","Вставить сумму"],"000":["tri('000')","000"],"00":["tri('00')","00"]
+  };
+  let h=headerHTML()+settingsHTML()+`<section class="calculator">
+    <button class="mobile-summary" id="mobile-summary" onclick="jumpTo('profit-panel')">${compactResult(pCalc(t))}</button>
+    <div class="calc-left">
+    <div class="vehicle-field">
+      <input type="text" class="car-name-input" maxlength="200" aria-label="Автомобиль" placeholder="Марка и модель" value="${esc(S.carName)}" oninput="S.carName=this.value;saveDraft();rReceipt()">
+      <button onclick="S.showCarInfo=!S.showCarInfo;render()" aria-expanded="${!!S.showCarInfo}">Данные авто ${S.showCarInfo?"−":"+"}</button>
+    </div>
+    <div class="vehicle-more">${S.showCarInfo?`<div class="coll-body">
 <div class="edit-fields" style="align-items:flex-end;margin-bottom:8px">
 <div class="edit-field" style="flex:2"><label class="edit-lbl">VIN — ВНУТРЕННИЙ, В ЧЕК КЛИЕНТУ НЕ ПОПАДАЕТ</label>
-<input type="text" maxlength="20" class="edit-input" placeholder="WBA..." value="${esc(S.carInfo.vin)}" oninput="S.carInfo.vin=this.value;saveDraft()"></div>
+<input type="text" maxlength="20" class="edit-input" placeholder="WBA..." value="${esc(S.carInfo.vin)}" oninput="S.carInfo.vin=this.value;saveDraft();rReceipt()"></div>
 <div class="bulk-apply" onclick="vinFillCalc()">🔎 ПО VIN</div></div>
 <div class="edit-fields" style="margin-bottom:8px">
 <div class="edit-field"><label class="edit-lbl">ГОД ВЫПУСКА</label>
-<input type="text" inputmode="numeric" maxlength="4" class="edit-input" placeholder="2023" value="${esc(S.carInfo.year)}" oninput="S.carInfo.year=this.value;saveDraft()"></div>
+<input type="text" inputmode="numeric" maxlength="4" class="edit-input" placeholder="2023" value="${esc(S.carInfo.year)}" oninput="S.carInfo.year=this.value;saveDraft();rReceipt()"></div>
 <div class="edit-field"><label class="edit-lbl">ОБЪЁМ ДВИГАТЕЛЯ, Л</label>
-<input type="text" inputmode="decimal" maxlength="10" class="edit-input" placeholder="3.5" value="${esc(S.carInfo.vol)}" oninput="S.carInfo.vol=this.value;saveDraft()"></div></div>
+<input type="text" inputmode="decimal" maxlength="10" class="edit-input" placeholder="3.5" value="${esc(S.carInfo.vol)}" oninput="S.carInfo.vol=this.value;saveDraft();rReceipt()"></div></div>
 <div style="margin-bottom:8px"><label class="edit-lbl">ЦВЕТ КУЗОВА</label>${colorPickerHTML("body",S.carInfo.body,"setCalcColor","calc:body")}</div>
 <div style="margin-bottom:8px"><label class="edit-lbl">ЦВЕТ САЛОНА</label>${colorPickerHTML("inter",S.carInfo.inter,"setCalcColor","calc:inter")}</div>
 <div class="edit-fields">
 <div class="edit-field"><label class="edit-lbl">КОМПЛЕКТАЦИЯ (видит клиент)</label>
-<input type="text" maxlength="80" class="edit-input" placeholder="Premium, панорама, HUD" value="${esc(S.carInfo.trim)}" oninput="S.carInfo.trim=this.value;saveDraft()"></div></div>
+<input type="text" maxlength="80" class="edit-input" placeholder="Premium, панорама, HUD" value="${esc(S.carInfo.trim)}" oninput="S.carInfo.trim=this.value;saveDraft();rReceipt()"></div></div>
 <div class="rate-hint">Эти данные попадут в чек для клиента (кроме VIN — он только для внутренних задач). «🔎 ПО VIN» заполняет пустые поля из базы NHTSA; заполненное вручную не трогает.</div>
 </div>`:""}</div>
-<div class="coll-box"><div class="coll-header" onclick="S.showSettings=!S.showSettings;render()">
-<span>⚙️ Текущие курсы валют</span><span class="coll-arrow" style="transform:rotate(${S.showSettings?180:0}deg)">▾</span></div>
-${S.showSettings?`<div class="coll-body">
-<div class="rates-row" style="flex-wrap:wrap">
-${S.activeCur.map(c=>`<div style="flex:1 1 40%;min-width:120px"><label class="rate-label ${curInfo(c).cls}">${curInfo(c).symbol} ${c} / ₽</label>
-<input type="text" inputmode="decimal" maxlength="32" class="rate-input ${curInfo(c).cls}" placeholder="Введите курс" value="${esc(S.rates[c]||"")}" oninput="manualRate('${c}',this.value)" onchange="render();offerRecalc()"></div>`).join("")}
-</div>
-<div class="cur-chips">
-${Object.keys(CUR).filter(c=>c!=="RUB").map(c=>`<div class="cur-chip ${S.activeCur.includes(c)?"active":""}" onclick="togCur('${c}')">${CUR[c].symbol} ${c} · ${CUR[c].label}</div>`).join("")}</div>
-<div class="cbr-row">
-<input type="date" class="cbr-date" value="${esc(S.cbrDate||todayStr())}" max="${todayStr()}" oninput="S.cbrDate=this.value" title="Дата курса ЦБ (по умолчанию — сегодня; можно выбрать архивную)">
-<div class="cbr-btn" onclick="fetchCbr()">↻ КУРС ЦБ</div>
-<div class="cbr-btn cbr-market" onclick="fetchMarket()" title="Курс обмена Камкомбанка (продажа банка)">🏦 РЫНОК</div>
-<div class="cbr-btn cbr-usdt" onclick="fetchUsdt()" title="Курс USDT/₽ (биржа ABCEX) — в поле USD">💠 USDT</div>
-<div class="cbr-btn cbr-clear" onclick="clearRates()" title="Очистить курсы и дату">✕</div></div>
-<div class="rate-hint" id="cbr-info">${esc(S.cbrInfo)||"«КУРС ЦБ» — официальный курс (можно на дату). «🏦 РЫНОК» — курс обмена Камкомбанка (продажа банка)."}</div>
-<div class="rate-hint">💡 Курс фиксируется за каждой позицией в момент добавления. Платишь таможню через месяц по новому курсу — поменяй курс здесь перед добавлением позиции, либо отредактируй позицию на складе.</div></div>`:""}</div>
-<div class="categories">${CATS.map((c,i)=>`<div class="cat-btn ${S.curCat===i?"active":""}" onclick="S.curCat=${i};saveDraft();render()">${c.icon} ${c.label}</div>`).join("")}</div>
-<div class="calc-body"><div class="display-box">
-<div class="display-cat">${CATS[S.curCat].icon} ${CATS[S.curCat].label}</div>
-<div class="display-num" id="calc-display" style="font-size:${fs}px">${displayAmount()}</div></div>
-<div class="numpad">
-${[7,8,9].map(d=>`<div class="btn-calc" onclick="digit('${d}')">${d}</div>`).join("")}
-<div class="btn-calc back" onclick="bsp()">⌫</div>
-${[4,5,6].map(d=>`<div class="btn-calc" onclick="digit('${d}')">${d}</div>`).join("")}
-<div class="btn-calc clear" onclick="clr()">C</div>
-${[1,2,3].map(d=>`<div class="btn-calc" onclick="digit('${d}')">${d}</div>`).join("")}
-<div class="btn-calc" onclick="digit('0')">0</div>
-<div class="btn-calc triple" onclick="tri('000')">000</div>
-<div class="btn-calc triple" onclick="tri('00')">00</div>
-<div class="btn-calc" onclick="digit('.')">,</div>
-<div class="btn-calc" onclick="pasteMoney()" style="font-size:12px" title="Вставить сумму">Вставить</div></div>
-<div class="currency-row">
-${[...S.activeCur,"RUB"].map(c=>`<div class="btn-currency ${CUR[c].cls}" onclick="curClick('${c}')">${CUR[c].symbol} ${CUR[c].label}</div>`).join("")}</div></div>`;
-
-if(S.entries.length>0){
-h+=`<div class="entries-box"><div class="entries-header"><span>ПОЗИЦИИ (${S.entries.length})</span><span>СЕБЕСТ: ${fmt(t)} ₽</span></div>`;
+    ${ratePanel()}
+    <section class="calc-body">
+    <div class="categories">${CATS.map((c,i)=>`<button class="cat-btn ${S.curCat===i?"active":""}" aria-pressed="${S.curCat===i}" onclick="S.curCat=${i};saveDraft();render()">${["Закупка","Логистика","Таможня","Утильсбор","ЭПТС","Прочие"][i]}</button>`).join("")}</div>
+    <div class="display-box">
+      <div class="display-cat">${CATS[S.curCat].label}</div>
+      <output class="display-num" id="calc-display">${displayAmount()}</output>
+    </div>
+    <div class="numpad">${keys.map(k=>{
+      const [fn,caption,label]=special[k]||["digit('"+k+"')",k==="."?",":k];
+      return `<button type="button" class="btn-calc ${special[k]?k:""}" aria-label="${label||caption}" onclick="${fn}">${caption}</button>`
+    }).join("")}</div>
+    <div class="currency-row">${[...S.activeCur,"RUB"].map(c=>`<button class="btn-currency ${CUR[c].cls}" aria-label="Добавить расход в ${c}" onclick="curClick('${c}')">${CUR[c].symbol} ${c}</button>`).join("")}</div>
+    </section>
+    </div>
+    <div class="calc-right">
+      ${pricingHTML(t)}
+      ${S.entries.length?"":`<p class="empty-prompt">Наберите сумму и выберите валюту. Приложение запомнит курс оплаты и перейдёт к следующей статье.</p>`}`;
+  if(S.entries.length){
+    h+=`<section class="entries-box">
+    <div class="entries-header"><span>Расходы · ${S.entries.length}</span><span>${fmt(t)} ₽</span></div>`;
 S.entries.forEach((e,i)=>{const cm=curInfo(e.currency);
 if(S.editingEntry===i){
 h+=`<div class="entry-edit-form">
-<div style="color:var(--t3);font-size:10px;margin-bottom:6px">${esc(e.icon)} ${esc(e.label)} — редактирование</div>
+<div style="color:var(--t3);font-size:10px;margin-bottom:6px">${esc(e.label)} — редактирование</div>
 <label class="edit-lbl">СУММА</label>
 <input type="text" inputmode="decimal" maxlength="32" class="entry-edit-input" value="${esc(S.editValue)}" oninput="S.editValue=this.value">
 <div class="profit-curr-row" style="margin-bottom:8px">
@@ -238,34 +283,19 @@ ${S.editCurr!=="RUB"?`<label class="edit-lbl">КУРС ${curInfo(S.editCurr).sym
 <div class="btn-action btn-outline" style="flex:0 0 auto;margin:0;padding:10px 16px;font-size:11px" onclick="cancelEdit()">✕</div></div></div>`;
 }else{
 const r=entryRate(e,S.rates);
-h+=`<div class="entry-row"><div style="flex:1"><div class="entry-label">${esc(e.icon)} ${esc(e.label)}</div>
+h+=`<div class="entry-row"><div style="flex:1"><div class="entry-label">${esc(e.label)}</div>
 ${e.currency!=="RUB"?`<div class="entry-rate">курс ${r?fmtRate(r):"⚠ нет курса"} ₽${e.source?" · "+esc(e.source):""}</div>`:""}</div>
 <div style="text-align:right;display:flex;align-items:center;gap:4px"><div>
 <div class="entry-amount ${cm.cls}">${esc(fmt(e.amount))} ${cm.symbol}</div>
 ${e.currency!=="RUB"?`<div class="entry-rub">≈ ${fmt(entryRub(e,S.rates))} ₽</div>`:""}</div>
-<div class="entry-act edit" onclick="startEdit(${i})">✎</div>
-<div class="entry-act del" onclick="delEntry(${i})">✕</div></div></div>`}});
-h+=`<div style="padding:0 12px 8px;display:flex;gap:8px">
-<div class="btn-action btn-yellow" style="flex:1;margin:0" onclick="printR()">ВНУТРЕННИЙ ЧЕК</div>
-<div class="btn-action btn-red" style="flex:1;margin:0" title="Стереть название, позиции и цену продажи (курсы останутся)" onclick="clearCalc()">🗑 ОЧИСТИТЬ</div></div>
-<div style="padding:0 12px 12px;display:flex;gap:6px">
-<div class="btn-action btn-blue" style="flex:1;margin:0" title="Сохранить как прикидку — не склад, не считается в заморожено" onclick="addEstimate()">📝 ПРИКИДКА</div>
-<div class="btn-action btn-yellow" style="flex:1;margin:0" title="Купил, машина едет — раздел «В пути» с еженедельным напоминанием" onclick="addTransit()">🚚 В ПУТИ</div>
-<div class="btn-action btn-green" style="flex:1;margin:0" onclick="addToWH()">НА СКЛАД</div></div></div>`;
+<div class="entry-act edit" aria-label="Изменить сумму" onclick="startEdit(${i})">✎</div>
+<div class="entry-act del" aria-label="Удалить расход" onclick="delEntry(${i})">✕</div></div></div>`}});
 
-h+=`<div class="profit-box"><div class="coll-header" onclick="S.showProfit=!S.showProfit;render()">
-<span>📊 Расчёт прибыли</span><span class="coll-arrow" style="transform:rotate(${S.showProfit?180:0}deg)">▾</span></div>
-${S.showProfit?`<div class="profit-body">
-<div class="profit-input-group"><label>💰 Продажа</label>
-<input type="text" inputmode="decimal" maxlength="32" class="profit-input" placeholder="0" value="${esc(S.sellPrice)}" oninput="S.sellPrice=this.value;saveDraft();rProfit();rReceipt()"></div>
-<div class="profit-curr-row">
-${[...new Set(["RUB",...S.activeCur,S.sellCurrency])].map(c=>`<div class="pcb ${S.sellCurrency===c?"a-"+curInfo(c).cls:""}" onclick="chooseSaleCurrency('${esc(c)}')">${curInfo(c).symbol} ${esc(c)}</div>`).join("")}</div>
-<div class="target-row">
-<label class="target-lbl">🎯 Наценка</label>
-<input type="text" inputmode="decimal" maxlength="8" class="profit-input target-inp" placeholder="%" value="${esc(S.targetMarkup)}" oninput="S.targetMarkup=this.value;saveDraft();rTarget();rProfit();rReceipt()">
-<div class="target-out" id="tgt-out">${targetHTML(t)}</div>
-<div class="bulk-apply" onclick="applyTarget()">→ В ПРОДАЖУ</div></div>
-<div class="pr-box" id="pr-results">${prHTML(pCalc(t))}</div></div>`:""}</div>`}
-
-if(S.showReceipt&&S.entries.length>0)h+=receiptHTML();
-return h}
+    h+=`</section>
+      <div class="record-actions"><button class="solid" onclick="addToWH()">Сохранить на склад</button>
+      <button onclick="addEstimate()">В прикидки</button><button onclick="addTransit()">В пути</button></div>
+      <div class="aux-actions"><button onclick="printR()">Чек себе</button><button onclick="clearCalc()">Очистить</button></div>`
+  }
+  if(S.showReceipt&&S.entries.length)h+=receiptHTML();
+  return h+"</div></section>"
+}

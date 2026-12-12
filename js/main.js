@@ -7,9 +7,14 @@ if(screenLocked()){
   return
 }
 const bar=CL.user?`<div class="sync-head">
-<button id="sync-head" onclick="document.getElementById('wh-section')?.scrollIntoView()">${esc(CL.status)}</button>
+<button id="sync-head" onclick="togglePreferences(true)">${esc(CL.status)}</button>
 <button onclick="lockScreen()">Заблокировать</button></div>`:"";
-app.innerHTML=bar+calcHTML()+estHTML()+transitHTML()+whHTML()+soldHTML()+statsHTML()}
+app.innerHTML=bar+calcHTML()+inventoryHTML()+statsHTML();
+for(const el of app.querySelectorAll?.('div[onclick],span[onclick]')||[]){
+  if(!el.getAttribute("onclick")||el.getAttribute("onclick").startsWith("event.stopPropagation()")||el.querySelector("input,button,select"))continue;
+  el.setAttribute("role","button");el.tabIndex=0;
+}
+}
 
 // Физическая клавиатура на десктопе для калькулятора
 window.addEventListener("keydown",e=>{
@@ -17,6 +22,7 @@ if(screenLocked()||S.confirmAction)return;
 const t=e.target;
 if(t&&(t.tagName==="INPUT"||t.tagName==="TEXTAREA"||t.tagName==="SELECT"||t.isContentEditable))return;
 if(e.metaKey||e.ctrlKey||e.altKey)return;
+if((e.key==="Enter"||e.key===" ")&&t?.getAttribute?.("role")==="button"){e.preventDefault();t.click();return}
 if(e.key>="0"&&e.key<="9"){digit(e.key);e.preventDefault()}
 else if(e.key==="."||e.key===","){digit(".");e.preventDefault()}
 else if(e.key==="Backspace"){bsp();e.preventDefault()}
@@ -30,6 +36,8 @@ function onVisibility(){
 window.addEventListener("pageshow",onVisibility);
 window.addEventListener("pagehide",()=>{if(CL.user)lockScreen()});
 document.addEventListener("visibilitychange",onVisibility);
+window.addEventListener("online",()=>{prefetchRates()});
+window.addEventListener("focus",()=>{drawRateHints()});
 loadAll();
 initCloud();
 render();

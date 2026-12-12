@@ -1,7 +1,4 @@
-/* «ТАМОЖЕННЫЙ ТЕРМИНАЛ» — индустриальный брутализм.
-   Тёплый почти-чёрный + сигнальный оранж (--gold теперь = оранж, имя переменной сохранено — на неё
-   завязаны JS-инлайны). Жёсткая геометрия: радиусы 3-4px, границы 2px, без градиентов и свечения.
-   Вывески = Oswald (разрядка, капс), деньги-приборы = JetBrains Mono tabular. Сигнатура — hazard-лента. */
+/* Общие переменные и вспомогательные формы. */
 :root{
 --bg:#131110;--card:#1a1815;--card2:#201d19;--input:#0d0c0a;--deep:#0a0908;
 --key:#1c1916;--key-br:#3b352c;--br:#2c2822;--br2:#48412f;--br3:#282420;
@@ -37,7 +34,7 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 input[type=number]{-moz-appearance:textfield}
 @keyframes fadeIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:translateY(0)}}
 @keyframes slideUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
-@keyframes receiptPrint{from{max-height:0;opacity:0}to{max-height:6000px;opacity:1}}
+
 .container{width:100%;max-width:420px}
 .header{text-align:center;margin-bottom:10px;padding:12px 0 4px}
 .header h1{font-family:'Oswald',sans-serif;font-size:22px;font-weight:700;color:var(--t0);letter-spacing:5px;text-transform:uppercase}
@@ -253,32 +250,7 @@ background:transparent;color:var(--t2);border:2px solid var(--br2);font-family:'
 background:var(--hazard)}
 .confirm-box p{color:var(--t1);font-size:13px;margin-bottom:16px;line-height:1.5;margin-top:6px}
 .confirm-btns{display:flex;gap:10px}.confirm-btns .btn-action{flex:1;margin:0;font-size:12px;padding:12px 0}
-.receipt-wrap{width:100%;max-width:380px;margin-bottom:20px;overflow:hidden}
-.receipt-wrap.animate{animation:receiptPrint .8s ease forwards}
-.receipt{background:#fef9e7;padding:24px 20px;font-family:'JetBrains Mono','Courier New',monospace;color:#2c2c2c;position:relative}
-.perf-top,.perf-bottom{position:absolute;left:0;right:0;height:8px;background-image:radial-gradient(circle,var(--bg) 3px,transparent 3px);background-size:12px 12px}
-.perf-top{top:0;background-position:0 -4px}.perf-bottom{bottom:0;background-position:0 4px}
-.receipt-title{text-align:center;margin-bottom:16px;margin-top:4px}
-.receipt-title h2{font-size:16px;font-weight:700;letter-spacing:3px;font-family:'Oswald',sans-serif}
-.r-sub{font-size:10px;color:#888;margin-top:4px}
-.r-car{font-size:14px;font-weight:700;margin-top:6px;font-family:'Oswald',sans-serif;letter-spacing:1px;color:#2c2c2c;padding:6px 20px;border-top:1px solid #ddd;border-bottom:1px solid #ddd;margin-left:-20px;margin-right:-20px;background:linear-gradient(90deg,transparent,rgba(240,120,24,.12),transparent)}
-.r-date{font-size:10px;color:#aaa;margin-top:4px}
-.r-dash{border-bottom:2px dashed #ccc;margin:12px 0}.r-dash-bold{border-bottom:2px dashed #2c2c2c;margin:12px 0}
-.r-il{font-size:11px;font-weight:600}.r-ir{font-size:12px;display:flex;justify-content:space-between;padding-left:4px}
-.r-irl{color:#888}.r-irr{font-weight:600}
-.r-total{display:flex;justify-content:space-between;font-size:18px;font-weight:700;font-family:'Oswald',sans-serif;letter-spacing:1px}
-.r-footer{text-align:center;font-size:10px;color:#aaa;letter-spacing:2px}
-.r-pr{display:flex;justify-content:space-between;font-size:12px;padding:2px 0}
-.r-prl{color:#888}.r-prv{font-weight:600}.r-prv.pos{color:#1e8449}.r-prv.neg{color:#922b21}
-.r-prb{text-align:center;margin-top:4px;font-family:'Oswald',sans-serif;font-size:22px;font-weight:700}
-.r-prb.pos{color:#1e8449}.r-prb.neg{color:#922b21}
-.btn-save{margin-top:12px;padding:14px 0;text-align:center;border-radius:3px;cursor:pointer;font-size:13px;font-weight:700;letter-spacing:2px;background:var(--gold);color:#171310;border:2px solid var(--gold);font-family:'Oswald',sans-serif;text-transform:uppercase;transition:all .15s}
-.btn-save.btn-share{margin-top:8px;background:transparent;border:2px solid rgba(90,150,215,.5);color:#8fb8e8}
-.btn-save.btn-share:hover{background:rgba(90,150,215,.12);border-color:rgba(90,150,215,.75);color:#bcd6f2}
-.saved-preview{margin-top:12px;text-align:center;animation:fadeIn .3s ease}
-.saved-preview p{color:var(--ok2);font-size:11px;margin-bottom:8px;font-weight:600;letter-spacing:1px}
-.saved-preview img{width:100%;border-radius:3px;border:2px solid #3ecf83}
-.torn-edge{display:block}
+
 
 /* ===== Тост с отменой ===== */
 #toast{position:fixed;left:0;right:0;bottom:max(16px,env(safe-area-inset-bottom));z-index:300;
@@ -482,3 +454,157 @@ body.light .wh-rate-chip{color:#8a3d05}
 .sync-choice{padding:14px 0;border-top:1px solid var(--br2)}
 .sync-choice strong,.lock-panel .lock-status{color:var(--gold)}
 .private-screen #app,.private-screen #toast,.private-screen #confirm-dialog{visibility:hidden}
+
+/* Основные рабочие экраны */
+:root{color-scheme:dark;--bg:#141414;--card:#1d1d1e;--card2:#262626;--input:#161617;--deep:#151516;
+--key:#28282a;--key-br:#343436;--br:#353536;--br2:#49494c;--line:#333335;--calc1:var(--card);
+--gold:#ffb36b;--on-gold:#2b1a09;--t0:#faf9f7;--t1:#e6e5e3;--t2:#c3c2c0;--t3:#afaeac;--t4:#aba9a6;--t5:#a3a09e;
+--pos:#70d7a4;--neg:#ff9087;--warn:#ffc880;--type:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+body.light{color-scheme:light;--bg:#f4f3f0;--card2:#f6f5f2;--br:#deddd9;--br2:#bcbab5;--deep:#f6f5f3;
+--gold:#924409;--on-gold:white;--t3:#655f59;--t4:#68625b;--t5:#726b63}
+body{font:14px/1.35 var(--type);color:var(--t1);font-variant-numeric:tabular-nums;padding-inline:16px}
+.container{max-width:1016px}
+button,input,select,textarea,.btn-action,.btn-calc,.btn-currency,.car-name-input,.wh-search,.profit-input,.wh-sell-input,
+.edit-input,.entry-edit-input,.bulk-apply,.stat-num,.coll-header,.entry-amount,.entry-label,.wh-rate-chip{font-family:var(--type);font-variant-numeric:tabular-nums}
+button,select{cursor:pointer;min-height:44px;background:var(--card);border:1px solid var(--br);border-radius:10px;
+color:var(--t1);font-size:14px;font-weight:550;padding:8px 13px;letter-spacing:0;touch-action:manipulation}
+button:active{background:var(--card2)}
+button.solid,.cat-btn.active{color:var(--on-gold);background:var(--gold);border-color:var(--gold)}
+:where(button,input,select,textarea,[role=button],summary):focus-visible{outline:2px solid var(--gold)!important;outline-offset:1px}
+h2,h3{color:var(--t0);font-weight:620;letter-spacing:-.03em}
+h2{font-size:21px}h3{font-size:17px}
+input:not([type=checkbox],[type=color]),textarea,select{min-width:0;max-width:100%;border-radius:9px;border-width:1px;font-size:16px}
+input[type=checkbox]{accent-color:var(--gold);width:18px;height:18px}
+.gain{color:var(--pos)!important}.loss{color:var(--neg)!important}.age-warn{color:var(--warn)!important}
+.price-alert{color:var(--neg);font-size:13px;margin:6px 0}
+#app [id]{scroll-margin-top:16px}
+.mast,.wordmark,.mast nav,.bill-head,.vehicle-field,.inv-heading,.group-title,.card-title,.card-foot,.summary-total,.summary-pair,.summary-ratios,.remember-price{
+display:flex;align-items:center;justify-content:space-between;gap:12px}
+.mast{margin:0 0 16px}.wordmark{font-size:23px;font-weight:700;letter-spacing:-1px;color:var(--t0);text-decoration:none;gap:0}
+.wordmark svg{width:32px;margin-right:8px;color:var(--gold)}.wordmark span{color:var(--gold)}
+.mast nav{margin-left:auto;gap:0}.mast nav button,.bill-head button{background:transparent;border:none;color:var(--t2)}
+.prefs{padding:10px;width:44px;display:grid;place-items:center}.prefs svg{width:21px}
+.calculator{display:grid;grid-template-columns:minmax(0,1.02fr) minmax(0,1fr);align-items:start;gap:24px}
+.mobile-summary{display:none}.vehicle-field{gap:8px;margin-bottom:10px}
+.car-name-input{flex:1;margin:0;text-align:left;text-transform:none;letter-spacing:0;font-weight:600;height:46px;color:var(--t0)}
+.car-name-input::placeholder{letter-spacing:0}.vehicle-field button{white-space:nowrap;height:46px}
+.vehicle-more:not(:empty),.rate-panel,.calc-body,.profit-box,.entries-box,.preferences,.wh-card,.stat-card,.coll-box,.receipt-wrap{
+background:var(--card);border:1px solid var(--br);border-radius:15px;margin-bottom:12px}
+.preferences{padding:12px 16px}.preferences .tools{margin:10px 0}
+.rate-panel,.calc-body{padding:12px}.rate-presets,.fx-fields,.categories,.numpad,.card-money,.markup-grid,.record-actions,.car-buttons{display:grid;gap:7px}
+.rate-presets{grid-template-columns:repeat(3,minmax(0,1fr)) 48px}
+.rate-preset,.rate-more{background:var(--card2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:5px 2px}
+.rate-preset b{font-weight:600}.rate-preset small,.rate-more small{color:var(--t3);font-size:11.5px}
+.fx-fields{grid-template-columns:repeat(auto-fit,minmax(110px,1fr));margin-top:8px;align-items:start}
+.fx-field{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px;align-items:center;min-width:0}
+.fx-field span{font-size:12px;color:var(--cur-usd);font-weight:600}
+.fx-field.eur span{color:var(--cur-eur)}
+.fx-field input{width:100%;height:44px;color:var(--t0);border:1px solid var(--br);background:var(--input);font-weight:600;padding:6px;text-align:right}
+.fx-field small{grid-column:1/-1;color:var(--t3);font-size:11px;overflow-wrap:anywhere;line-height:1.3}
+#cbr-info,.rate-hint{margin-top:8px;color:var(--t3);font-size:12px}
+.rate-options,.rate-currencies,.tools,.aux-actions,.quick-actions,.inventory-tabs,.stock-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.rate-options{padding:12px 0 4px;color:var(--t3)}.rate-options input{height:44px;width:150px}.rate-currencies button[aria-pressed=true]{color:var(--gold)}
+.categories{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:10px}
+.cat-btn{font-size:14px;font-weight:550;padding:5px 0;color:var(--t2);border-width:1px;border-radius:10px}
+.display-box{padding:10px 14px;border:1px solid var(--br);border-radius:10px;margin-bottom:10px}
+.display-box::before,.wh-card.sold::before{content:none}
+.display-cat{font-size:12px;letter-spacing:0;text-transform:none;color:var(--t3);margin:0}
+.display-num{display:block;color:var(--t0);font:600 32px/1.17 var(--type);letter-spacing:-.03em;font-variant-numeric:tabular-nums;white-space:normal;overflow-wrap:anywhere}
+.numpad{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:9px}
+.btn-calc{padding:0;min-height:50px;border-radius:10px;border-width:1px;font-size:21px;touch-action:manipulation}
+.btn-calc.paste{font-size:13px;color:var(--gold)}.btn-calc[class~="000"],.btn-calc[class~="00"]{font-size:16px}
+.currency-row{gap:7px}.currency-row .btn-currency{font-size:15px;min-height:48px;letter-spacing:0;border-radius:10px;border-width:1px}
+.profit-box{padding:18px}.bill-head{color:var(--t3);font-size:13px}
+.summary-metrics{margin:18px 0 16px;overflow-wrap:anywhere}
+.summary-total,.summary-pair,.summary-ratios{color:var(--t2);flex-wrap:wrap;gap:4px 12px}
+.summary-total strong,.summary-pair b,.summary-ratios b{color:var(--t0);font-weight:600}
+.summary-total strong{font-size:clamp(20px,2.4vw,27px);letter-spacing:-.04em}
+.reference{font-size:12px;text-align:right;color:var(--t3);margin-top:3px}
+.summary-pair{margin:14px 0;padding-bottom:15px;border-bottom:1px solid var(--br)}
+.summary-pair b{font-size:18px}.summary-ratios{margin-top:9px;font-size:13px}
+.summary-ratios b{margin-left:4px}.sell-box{border-top:1px solid var(--br);padding-top:15px}
+.sell-box label{color:var(--t2);font-size:13px}
+.profit-input{width:100%;text-align:right;padding:10px 12px;height:46px;margin:6px 0 8px;letter-spacing:0}
+.profit-curr-row{margin-bottom:10px}.pcb{border-width:1px;border-radius:9px;min-height:44px;font-size:14px;letter-spacing:0;display:grid;place-items:center}
+.markup-grid{grid-template-columns:auto minmax(0,1fr) auto;align-items:center;margin-top:8px}
+.markup-grid input{margin:0}.markup-grid output{grid-column:1/-1;font-size:13px;color:var(--gold);text-align:right}
+.empty-prompt{color:var(--t3);font-size:14px;line-height:1.55;padding:12px 8px}
+.entries-header{color:var(--t1);padding:14px;font-size:14px;letter-spacing:0}
+.entry-label{font-size:14px;color:var(--t1);font-weight:500}.entry-rate,.entry-rub{font-size:12px;color:var(--t3)}
+.entry-row{gap:6px;padding:10px 12px;overflow-wrap:anywhere}.entry-row>div{min-width:0}
+.entry-act.del,.entry-act.edit{opacity:.9;min-width:36px;font-size:17px;min-height:42px;display:grid;place-items:center}
+.record-actions{grid-template-columns:1.5fr 1fr .8fr}.aux-actions,.quick-actions{margin-top:8px}
+.aux-actions button,.quick-actions button,.tools button{flex:1 1 auto}
+.aux-actions button{background:none;border-color:transparent;color:var(--t2)}
+/* Склад и чек */
+#inventory{margin-top:28px;padding-top:24px;border-top:1px solid var(--br)}
+.inv-heading{flex-wrap:wrap}.inv-heading h2{font-size:24px}
+.search-wrap{display:flex;flex:0 1 420px;min-width:0;gap:6px}.wh-search{margin:0}
+.wh-search:placeholder-shown+button,.wh-search::-webkit-search-cancel-button{display:none}
+.inventory-tabs{margin-top:14px}.inventory-tabs button{font-size:13px}.inventory-tabs b{color:var(--gold);margin-left:3px}
+.group-title{margin:26px 0 12px;flex-wrap:wrap;gap:6px;color:var(--t3);font-size:13px}.group-title b{color:var(--t0)}
+.stock-tools{margin-bottom:13px}.stock-tools select{margin-right:auto;max-width:100%;font-size:14px}
+.card-toggle{display:block;width:100%;border:0;background:transparent;text-align:left;padding:18px 20px;font-weight:400;overflow-wrap:anywhere}
+.card-title{color:var(--t0);font-size:19px;letter-spacing:-.02em;align-items:flex-start}
+.card-age{flex-shrink:0;color:var(--t2);font-size:13px;letter-spacing:0}
+.card-note{display:block;color:var(--t3);font-size:12px;margin:4px 0 16px;line-height:1.65}
+.card-money{grid-template-columns:repeat(3,minmax(0,1fr));color:var(--t3);font-size:13px}
+.card-money b{color:var(--t0);font-size:19px;font-weight:600;display:block;margin-top:4px;letter-spacing:-.02em}
+.card-foot{font-size:13px;color:var(--t2);flex-wrap:wrap;gap:8px;margin-top:16px}
+.wh-rate-chip{font-size:12px;white-space:normal;border:none;background:none;letter-spacing:0;padding:0}
+.quick-actions{padding:0 18px 16px;margin-top:0}.quick-actions button{flex:1}
+.car-buttons{grid-template-columns:repeat(4,minmax(0,1fr));margin-top:16px}
+.more-actions{margin:6px 0;color:var(--t2)}.more-actions summary{cursor:pointer;line-height:44px}
+.wh-detail-row{gap:10px;font-size:13px;overflow-wrap:anywhere}.wh-detail-val{text-align:right}
+.wh-detail-lbl,.wh-detail-val{min-width:0}.wh-detail-lbl{font-size:13px}
+.edit-lbl,.sell-rate-lbl,.wh-hist-head,.wh-hist-lbl{font-size:12px;letter-spacing:0;text-transform:none}
+.edit-field,.bulk-rate-field{min-width:0}.bulk-rate-row{flex-wrap:wrap}.bulk-apply,.btn-action,.backup-btn{letter-spacing:0;border-radius:9px}
+.btn-action{font-size:14px}.backup-warn{flex-wrap:wrap}
+#quote-form,.receipt-wrap{max-width:504px;margin:12px auto;padding:14px}
+#quote-form img,.receipt-wrap img{display:block;width:100%;border-radius:9px;margin:12px 0}
+.quote-preview,.remember-price,#cq-pv{color:var(--t2);font-size:14px;line-height:1.45;margin:12px 0}
+.remember-price{justify-content:flex-start}.receipt-wrap img,#cq-pv img{-webkit-touch-callout:default;user-select:auto;-webkit-user-select:auto}
+.stat-card{padding:16px;min-width:0;overflow-wrap:anywhere}.stat-num{font-size:21px}.stat-lbl{font-size:11px;letter-spacing:0}
+#charts-wrap{max-width:720px;margin:auto}.stat-card,.coll-box{border-width:1px}
+@media (hover:hover){button:hover,select:hover{border-color:var(--gold)}.mast nav button:hover,.aux-actions button:hover{color:var(--gold)}}
+@media (min-width:888px) and (min-height:850px){.calc-left:not(:has(.vehicle-more:not(:empty),.rate-options)){position:sticky;top:12px}}
+@media (max-width:887px){
+  .container{max-width:560px}.calculator{display:block}
+  #app [id]{scroll-margin-top:80px}
+  .mobile-summary{display:flex;position:sticky;top:0;z-index:20;justify-content:space-between;gap:8px;
+    width:100%;padding:8px 12px;margin-bottom:10px;color:var(--t2);background:var(--card);font-weight:450;text-align:left;font-size:12px}
+  .mobile-summary span:last-child{text-align:right}.mobile-summary b{display:block;color:var(--t0);font-size:16px;overflow-wrap:anywhere}
+  .mast{margin-bottom:8px}.mast nav button{padding-inline:7px}.wordmark{font-size:20px}
+  .wordmark svg{width:25px;margin-right:5px}.card-money{display:flex;flex-direction:column}
+  .card-money>span{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+  .card-money b{margin:0;font-size:17px}.car-buttons{grid-template-columns:1fr 1fr}
+  .stat-card{padding:10px 6px}.stat-num{font-size:16px}.stats-bar{flex-wrap:wrap}.stat-card:first-child{flex-basis:100%}
+}
+@media (max-width:520px){
+  body{padding-inline:10px;padding-top:max(5px,env(safe-area-inset-top))}
+  .mast{gap:4px}.mast nav button{font-size:13px;padding:4px 6px}.prefs{padding:6px;background:transparent;border:none;min-width:36px}
+  .rate-panel,.calc-body{padding:9px}.rate-panel,.vehicle-field,.calc-body,.mobile-summary{margin-bottom:8px}
+  .rate-preset{font-size:13px}.rate-preset small,.fx-field small{font-size:11px}
+  .btn-calc{min-height:44px}.categories,.numpad,.currency-row{gap:5px}
+  .btn-calc.paste{font-size:12px}.cat-btn{font-size:13px}.display-num{font-size:29px;max-width:100%}
+  .display-box{padding:6px 12px}.profit-box,.card-toggle,.wh-detail,.wh-sell-form{padding:13px}
+  .record-actions{grid-template-columns:1fr 1fr}.record-actions .solid{grid-column:1/-1}
+  .entry-row{flex-wrap:wrap}.entry-label{min-width:94px}.entry-row>div:last-child{margin-left:auto}
+  .entry-act.edit,.entry-act.del{min-width:33px;padding:4px}
+  .card-title{font-size:17px}.card-age{font-size:12px}
+  .quick-actions{padding-inline:12px}.card-money b{font-size:16px}.inventory-tabs{gap:5px}
+  .inventory-tabs button,.stock-tools button,.stock-tools select{font-size:13px;padding-inline:8px}
+  .inv-heading{gap:10px}.search-wrap{flex:1 0 100%}
+}
+@media (max-width:400px){
+  .mast nav button{padding-inline:4px;font-size:12px}.wordmark{font-size:18px}.wordmark svg{display:none}
+  .vehicle-field button{padding-inline:9px;font-size:13px}.mobile-summary b{font-size:14px}
+  .summary-total strong{font-size:19px}.summary-total,.summary-pair{font-size:13px}
+  .stock-tools select{width:100%;flex-basis:100%}.stock-tools button{flex:1}
+  .entry-row>div:last-child{flex:0 1 100%;justify-content:flex-end}
+  .entry-row>div:last-child>div:first-child{margin-right:auto;text-align:left}
+  .btn-calc.paste{font-size:11px}.fx-field span{font-size:11px}
+  .rate-presets{gap:4px;grid-template-columns:repeat(3,minmax(0,1fr)) 42px}
+  .bill-head h2{font-size:18px}.bill-head{font-size:12px}
+}
+@media (max-width:350px){.mast{flex-wrap:wrap}.mast nav{order:3;flex:0 0 100%;justify-content:space-around}.cat-btn{font-size:12px}.rate-preset small{font-size:10px}}

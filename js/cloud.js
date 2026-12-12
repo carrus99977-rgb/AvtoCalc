@@ -75,9 +75,10 @@ function activity(){
 }
 function lockScreen(message="Заблокировано. Войдите для продолжения.",persist=true){
   if(!CL.url&&!CL.owner)return;
+  rateRevision++;S.cbrBusy=false;S.preferences=false;
   CL.epoch++;CL.user=null;CL.verified=false;CL.email="";CL.synced=false;
   lastActivity=0;clearTimeout(idleTimer);
-  S.confirmAction=null;S.toast=null;S.receiptImage=null;S.carReceipts={};S.showReceipt=false;
+  S.confirmAction=null;S.toast=null;S.carReceipts={};S.showReceipt=false;S.clientQuote=null;S.rateApply=null;
   if(persist)try{localStorage.removeItem("autoCalc_active")}catch(_){}
   CL.status=message;render();
 }
@@ -104,7 +105,7 @@ async function verifyOwner(sb,epoch,explicit){
     }
     localStorage.setItem("autoCalc_owner",user.id);
     CL.owner=user.id;CL.user=user;CL.verified=true;CL.epoch++;CL.email="";
-    setStatus("Вход подтверждён");activity();render();fullSync();
+    setStatus("Вход подтверждён");activity();render();fullSync();prefetchRates();
   }catch(_){if(epoch===CL.epoch)lockScreen("Не удалось проверить вход. Проверьте сеть и доступ к памяти устройства.")}
 }
 function initCloud(){
@@ -359,6 +360,7 @@ async function fullSync(){
   }finally{
     CL.syncing=false;
     if(active()){
+      if(CL.conflicts.size)S.preferences=true;
       // Не сбрасывать фокус во время набора.
       if(!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)||CL.conflicts.size)render();
       else document.activeElement.addEventListener("blur",()=>setTimeout(()=>{if(!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName))render()},100),{once:true});

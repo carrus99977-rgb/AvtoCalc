@@ -4,7 +4,7 @@ const files='core cbr cloud calc warehouse vin charts stats receipt export main'
 let store=new Map(), rendered={}, alerts=[], drawn=[], requests=[], downloads=[], callbacks={};
 const ctx=new Proxy({measureText:s=>({width:String(s).length*6}),fillText:s=>drawn.push(s)},{get:(obj,x)=>obj[x]||(()=>{})});
 const element=()=>({value:'',addEventListener:(k,fn)=>callbacks[k]=fn,scrollIntoView(){},click(){},getContext:()=>ctx,toDataURL:()=>'dummy',style:{}});
-const sandbox={atob,queueMicrotask,delay:setTimeout,FileReader:class{readAsText(f){this.onload({target:{result:f.body}})}},console,Blob,URL:{createObjectURL:blob=>{downloads.push(blob);return 'blob:demo'},revokeObjectURL(){}},structuredClone,document:{addEventListener(){},querySelector:()=>null,body:{classList:{toggle(){}},appendChild(){},removeChild(){}},createElement:element,getElementById:k=>rendered[k]??=element(),querySelectorAll:()=>[]},window:{addEventListener(){},scrollTo(){}},navigator:{onLine:false},localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},alert:s=>alerts.push(s),setTimeout:()=>0,clearTimeout(){},AbortSignal,fetch:async(url)=>{requests.push(url);throw Error('offline')},performance};
+const sandbox={atob,queueMicrotask,delay:setTimeout,FileReader:class{readAsText(f){this.onload({target:{result:f.body}})}},console,Blob,File,URL:{createObjectURL:blob=>{downloads.push(blob);return 'blob:demo'},revokeObjectURL(){}},structuredClone,document:{addEventListener(){},querySelector:()=>null,body:{classList:{toggle(){}},appendChild(){},removeChild(){}},createElement:element,getElementById:k=>rendered[k]??=element(),querySelectorAll:()=>[]},window:{addEventListener(){},scrollTo(){}},navigator:{onLine:false},localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},alert:s=>alerts.push(s),setTimeout:()=>0,clearTimeout(){},AbortSignal,fetch:async(url)=>{requests.push(url);throw Error('offline')},performance};
 vm.createContext(sandbox);for(let f of files)vm.runInContext(fs.readFileSync(__dirname+'/../js/'+f+'.js','utf8'),sandbox,{filename:f+'.js'});
 Object.assign(sandbox,{assert,alerts,drawn,requests,rendered,downloads,callbacks,store});
 vm.runInContext(`(async()=>{
@@ -22,6 +22,11 @@ for(let i=0;i<2187;++i){
  startSell(car.id);setSellFormCur(car.id,ccy[j]);S.sellFormPrice=String(p);doSell(car.id);
  S.warehouse=[];loadAll();car=S.warehouse[0];
  assert.equal(car.status,'sold');assert.equal(car.sellCurrency,ccy[j]);assert(close(carProfit(car),profit));assert(close(carCost(car),cost));assert(close(carSellRub(car),rev));
+ drawn.length=0;buildCarReceiptPNG(car);
+ assert(drawn.includes(fmt(carCost(car))+" ₽"));assert(drawn.includes(fmt(carSellRub(car))+" ₽"));
+ assert(drawn.includes(signedMoney(carProfit(car))));
+ drawn.length=0;drawClientReceiptPNG(car);
+ assert(drawn.includes(fmt(carSellRub(car))+" ₽"));assert(!drawn.includes("Себестоимость"));
  if(profit>0)hi++;else if(profit<0)lo++;ok++;
 }
 assert.equal(errors,0);assert.equal(ok,2187);console.log("Валютные комбинации",ok,"прибыль",hi,"убыток",lo);
@@ -73,6 +78,100 @@ startSell(car.id);touch(car);S.sellFormPrice="15000000";doSell(car.id);assert.eq
 cancelSell();startSell(car.id);S.sellFormPrice="12000000,75";doSell(car.id);assert.equal(car.status,"sold");
 startEditSale(car.id);S.sellFormPrice="12000001,50";saveSaleEdit(car.id);assert.equal(carSellRub(car),12000001.5);
 console.log("Импорт, повтор VIN, прикидки, клиентский чек и изменение продажи проверены");
+
+// Оба документа на одной сделке. Вывод canvas записываем в массив, без отправки.
+clean();S.rates={USD:"90",EUR:"100"};S.carInfo.vin="EXAMPLE55555";
+S.carName="BMW X5";S.carInfo.trim="M Sport";
+for(const [currency,amount,rate] of [["USD",100000,90],["USD",3000,93],["EUR",10000,100],["RUB",500000],["RUB",12000],["RUB",9000]]){
+ if(rate)S.rates[currency]=String(rate);
+ S.display=String(amount);curClick(currency)
+}
+S.rates.USD="90";S.sellPrice="150000,50";S.sellCurrency="USD";
+const imgText=fn=>{drawn.length=0;fn();return drawn.join(" ").replaceAll("\\u00a0"," ")};
+const verifyInternal=t=>{for(const v of ["EXAMPLE55555","90,00","93,00","10 800 000 ₽","13 500 045 ₽","+2 700 045 ₽","20,00%","25,00%"])assert(t.includes(v),v+" "+t)};
+verifyInternal(imgText(buildCalcReceiptPNG));
+S.sellPrice="";S.targetMarkup="25";assert(imgText(buildCalcReceiptPNG).includes("13 500 000 ₽"));
+S.sellPrice="150000,50";S.targetMarkup="";printR();
+S.sellPrice="160000";assert(imgText(rReceipt).includes("14 400 000 ₽"));
+S.sellPrice="139,500";rReceipt();assert(!rendered["receipt-section"].outerHTML.includes("<img"));
+S.sellPrice="150000,50";S.display="12";assert(calcReceiptError());S.display="0";
+addToWH();car=S.warehouse[0];car.note="SECRET-NOTE";
+verifyInternal(imgText(()=>buildCarReceiptPNG(car)));
+const clientOnly=(p)=>{
+ const t=imgText(()=>drawClientReceiptPNG(car));assert(t.includes(p),t);
+ for(const v of ["EXAMPLE55555","SECRET-NOTE","Прибыль","прибыль","Наценка","Маржа","VIN","Логистика","Себестоимость","Закупка","10 800 000","2 700 045","Курс","90,00","93,00"])assert(!t.includes(v),v)
+};
+car.name="BMW X5 EXAMPLE55555";clientOnly("13 500 045 ₽");
+car.name="BMW X5";
+const originalCreate=document.createElement,images=[],shares=[];
+document.createElement=k=>{
+ const el=originalCreate(k);
+ if(k==="a")el.click=()=>images.push({name:el.download,du:el.href});
+ if(k==="canvas")el.toDataURL=()=>"data:image/png;base64,QQ==";
+ return el
+};
+const handlers=html=>{
+ const ids=[...html.matchAll(/\\sid="([^"]+)"/g)].map(m=>m[1]);assert.equal(ids.length,new Set(ids).size);
+ for(const [,s] of html.matchAll(/\\son(?:click|input|change)="([^"]+)"/g))new Function("event",s)
+};
+openClientQuote(car.id);handlers(rendered.app.innerHTML);assert(S.clientQuote.preview);
+changeQuoteField("pct","10");assert.equal(S.clientQuote.preview,null);sendClientQuote(car.id,true);assert.equal(images.length,0);
+changeQuoteField("add","1000,25");calcClientQuote(car.id);assert.equal(S.clientQuote.preview.price,11881000.25);
+const previewDu=S.clientQuote.preview.du;sendClientQuote(car.id,true);
+assert.equal(images[0].du,previewDu);assert(images[0].name.startsWith("Клиенту_"));assert.equal(car.askPrice,"13500045");
+assert.equal(car.history.at(-1).e,"quoted");const histLen=car.history.length;
+openClientQuote(car.id);changeQuoteField("price","11881000.25");sendClientQuote(car.id,true);assert.equal(car.history.length,histLen);
+openClientQuote(car.id);changeQuoteField("price","12340000,42");S.clientQuote.save=true;
+const storeSave=localStorage.setItem;localStorage.setItem=()=>{throw Error("disk")};
+sendClientQuote(car.id,true);assert.equal(car.askPrice,"13500045");assert.equal(car.history.length,histLen);assert.equal(images.length,2);
+localStorage.setItem=storeSave;sendClientQuote(car.id,true);assert.equal(car.askPrice,"12340000.42");assert.equal(car.quote,null);
+openClientQuote(car.id);touch(car);sendClientQuote(car.id,true);assert.equal(images.length,3);closeClientQuote();
+carReceipt(car.id);handlers(rendered.app.innerHTML);saveCalcReceipt(car.id);assert(images.at(-1).name.startsWith("Себе_"));
+navigator.canShare=()=>true;navigator.share=async payload=>{shares.push(payload)};
+shareCalcReceipt(car.id);assert(S.confirmAction);hideConfirm();assert.equal(shares.length,0);
+shareCalcReceipt(car.id);confirmYes();assert.equal(shares.length,1);assert(shares[0].files[0].name.startsWith("Себе_"));
+openClientQuote(car.id);sendClientQuote(car.id,false);
+assert.equal(shares.length,2);assert(shares[1].files[0].name.startsWith("Клиенту_"));assert.equal(shares[1].files[0].type,"image/png");
+assert.deepEqual(Object.keys(shares[1]),["files"]);
+navigator.share=async()=>{throw {name:"AbortError"}};openClientQuote(car.id);sendClientQuote(car.id,false);
+await new Promise(r=>delay(r,1));assert.equal(images.length,4);
+navigator.share=async()=>{throw Error("unavailable")};openClientQuote(car.id);sendClientQuote(car.id,false);
+await new Promise(r=>delay(r,1));assert.equal(images.length,5);
+delete navigator.canShare;delete navigator.share;document.createElement=originalCreate;
+startCarEdit(car.id);handlers(rendered.app.innerHTML);setEditEntryCat(0,"other");rmEditEntry(1);confirmYes();
+assert.equal(S.editCarEntries.length,5);cancelCarEdit();assert.equal(car.entries.length,6);assert.equal(car.entries[0].category,"car_price");
+startSell(car.id);setSellFormCur(car.id,"EUR");S.sellFormPrice="100000,50";S.sellFormRate="99,50";doSell(car.id);
+S.rates.EUR="155";clientOnly("9 950 049,75 ₽");
+const soldReceipt=imgText(()=>buildCarReceiptPNG(car));
+for(const part of ["9 950 049,75 ₽","-849 950,25 ₽","Убыток","99,50","Дата продажи"])assert(soldReceipt.includes(part),part);
+openClientQuote(car.id);assert.equal(S.clientQuote.preview.price,9950049.75);assert(!rendered.app.innerHTML.includes('id="cq-price"'));closeClientQuote();
+const now=new Date(),earlier=new Date(now.getFullYear(),now.getMonth()-1,10);
+S.warehouse.push({...structuredClone(car),id:"prior",name:"Other",sellDate:earlier.toISOString()});
+assert.equal(scopedSold().length,2);statsHTML();selMonth(11);assert.equal(scopedSold().length,1);selAll();assert.equal(scopedSold().length,2);
+S.whSearch="Other";rLists();assert(!rendered["inventory-results"].innerHTML.includes("BMW X5"));assert(rendered["inventory-results"].innerHTML.includes("Other"));
+console.log("Клиентский и внутренний PNG, цена, приватность, план и факт, версия, ошибка записи, передача файла и отмена проверены");
+
+clean();const offlineFetch=fetch;navigator.onLine=true;
+assert(ratePanel().includes("fetchCbr()")&&ratePanel().includes("fetchMarket()")&&ratePanel().includes("fetchUsdt()"));
+let calls=[];
+const response=d=>({ok:true,json:async()=>d,headers:{get:()=>null}});
+fetch=async u=>{calls.push(u);return response({usd:84,eur:96,ts:Date.now()})};
+_mkCache=null;await Promise.all([loadMarketShared(),loadMarketShared()]);assert.equal(calls.length,1);assert.equal(S.rates.USD,"90.1234");
+await fetchMarket();assert.deepEqual(S.rates,{USD:"84",EUR:"96"});
+fetch=async()=>response({usdt:87.7654});await fetchUsdt();assert.deepEqual(S.rates,{USD:"87.7654",EUR:"96"});
+let release;fetch=()=>new Promise(res=>{release=res});const slow=fetchUsdt();manualRate("USD","89,12");release(response({usdt:99}));await slow;
+assert.equal(S.rates.USD,"89,12");
+const reference={Date:"2020-01-03",Valute:{USD:{Nominal:10,Value:833.533},EUR:{Nominal:1,Value:92.58}}};
+chooseRateDate("2020-01-04");calls=[];
+fetch=async u=>{calls.push(u);return response(reference)};await fetchCbr();
+assert.deepEqual(calls,["/api/cbr?date=2020-01-04"]);assert.deepEqual(S.rates,{USD:"83.3533",EUR:"92.58"});
+assert(S.cbrInfo.includes("2020-01-03")&&S.cbrInfo.includes("2020-01-04"));
+chooseRateDate("2020-01-05");fetch=async u=>{if(u.startsWith("/api/"))throw Error("timeout");return response(reference)};await fetchCbr();assert(rateSource("USD").includes("Зеркало"));
+chooseRateDate("2020-01-06");fetch=async()=>response({...reference,Date:"2020-01-07"});await fetchCbr();
+assert(S.cbrInfo.includes("не изменены"));assert.equal(S.rates.EUR,"92.58");
+fetch=async()=>response({usdt:"Infinity"});await fetchUsdt();assert.equal(S.rates.USD,"83.3533");
+navigator.onLine=false;fetch=offlineFetch;_mkCache=_usdtCache=_cbrCache=null;
+console.log("Курсы, номинал ЦБ, архив, запасной источник и запоздалый ответ проверены");
 
 // Тестовый транспорт. Нет сети, рабочих адресов, паролей или ключей.
 clean();S.rates.USD="90";S.display="100000";curClick("USD");S.sellPrice="15000000";addToWH();

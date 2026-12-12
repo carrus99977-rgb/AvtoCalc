@@ -1,188 +1,210 @@
-// ===== RECEIPTS =====
-function receiptHTML(){
-const entries=S.entries,cn=S.carName,rates=S.rates,t=totR(entries,rates);
-const pd=pCalc(t),hs=pd.sell>0,ip=pd.profit>=0;
-let h=`<div class="receipt-wrap animate" id="receipt-section"><div class="receipt"><div class="perf-top"></div>
-<div class="receipt-title"><h2>★ АВТО КАЛЬКУЛЯТОР ★</h2><div class="r-sub">РАСЧЁТ СЕБЕСТОИМОСТИ</div>
-${cn.trim()?`<div class="r-car">🚗 ${esc(cn.trim().toUpperCase())}</div>`:""}
-${(sp=>sp?`<div class="r-sub">${esc(sp)}</div>`:"")(carSpecsStr(S.carInfo))}
-${carColorsHTML(S.carInfo,true)?`<div class="r-sub">${carColorsHTML(S.carInfo,true)}</div>`:""}
-${S.carInfo.trim?`<div class="r-sub">Комплектация: ${esc(S.carInfo.trim)}</div>`:""}
-<div class="r-date">${ds()}</div><div class="r-dash"></div></div>`;
-entries.forEach(e=>{const cm=curInfo(e.currency),r=entryRate(e,rates),rv=entryRub(e,rates);
-h+=`<div style="margin-bottom:8px"><div class="r-il">${esc(e.icon)} ${esc(e.label)}</div>
-<div class="r-ir"><span class="r-irl">${esc(fmt(e.amount))} ${cm.symbol}${e.currency!=="RUB"?" × "+fmtRate(r):""}</span>
-<span class="r-irr">${fmt(rv)} ₽</span></div></div>`});
-h+=`<div class="r-dash-bold"></div><div class="r-total"><span>СЕБЕСТОИМОСТЬ:</span><span>${fmt(t)} ₽</span></div>`;
-if(hs){h+=`<div class="r-dash"></div>
-<div class="r-pr"><span class="r-prl">${pd.byMarkup?"Цена по наценке "+esc(S.targetMarkup)+"%:":"Цена продажи:"}</span><span class="r-prv">${fmt(pd.sell)} ₽</span></div>
-<div class="r-pr"><span class="r-prl">Прибыль:</span><span class="r-prv ${ip?"pos":"neg"}">${ip?"+":""}${fmt(pd.profit)} ₽</span></div>
-<div class="r-pr"><span class="r-prl">Наценка:</span><span class="r-prv ${ip?"pos":"neg"}">${ip?"+":""}${fmtD(pd.markup,1)}%</span></div>
-<div class="r-pr"><span class="r-prl">Маржа:</span><span class="r-prv ${ip?"pos":"neg"}">${ip?"+":""}${fmtD(pd.margin,1)}%</span></div>
-<div class="r-prb ${ip?"pos":"neg"}">${ip?"+":""}${fmt(pd.profit)} ₽</div>`}
-h+=`<div class="r-dash"></div><div class="r-footer">СПАСИБО ЗА РАСЧЁТ!<br>★ ★ ★</div><div class="perf-bottom"></div></div>
-<svg class="torn-edge" width="100%" height="16" viewBox="0 0 380 16" preserveAspectRatio="none">
-<path d="${Array.from({length:38},(_,i)=>`${i===0?"M":"L"}${i*10},${i%2===0?0:12}`).join(" ")} L380,0 L380,16 L0,16 Z" fill="#fef9e7"/></svg>
-<div class="btn-save" onclick="saveCalcReceipt()">⬇️ СКАЧАТЬ ЧЕК</div>
-<div class="btn-save btn-share" onclick="shareCalcReceipt()">📤 ПОДЕЛИТЬСЯ ВНУТРЕННИМ ЧЕКОМ</div>
-${S.receiptImage?`<div class="saved-preview" id="saved-img"><p>✅ ЗАЖМИТЕ КАРТИНКУ ДЛЯ СОХРАНЕНИЯ</p><img src="${S.receiptImage}" alt="Чек"></div>`:""}</div>`;
-return h}
-
-// обрезка текста по ширине с многоточием (шрифт уже выставлен в cx) — чтобы длинные
-// названия/подписи не вылезали за край чека и не наезжали на сумму
-function fitText(cx,s,maxW){s=String(s==null?"":s);if(cx.measureText(s).width<=maxW)return s;
-const e="…";while(s.length>0&&cx.measureText(s+e).width>maxW)s=s.slice(0,-1);return s+e}
-// элементы цвета для canvas-чека: [{label,hex}] (кузов, салон) — только заполненные
-function colorItems(ci){const it=[];if(ci&&ci.body)it.push({label:"Цвет кузова:",hex:ci.body});
-if(ci&&ci.inter)it.push({label:"Цвет салона:",hex:ci.inter});return it}
-// центрированная строка «Цвет кузова: ●  Цвет салона: ●» на canvas (шрифт/цвет подписи задаём здесь).
-// сохраняем/восстанавливаем textAlign+baseline — вокруг строки идёт центрированная вёрстка шапки чека
-function drawColorRow(cx,mx,yc,items){const R=5,gapLbl=7,gapItem=20;
-const pB=cx.textBaseline,pA=cx.textAlign;cx.textBaseline="middle";cx.font="10px 'Courier New',monospace";
-const w=items.map(it=>cx.measureText(it.label).width+gapLbl+R*2);
-const total=w.reduce((s,x)=>s+x,0)+gapItem*(items.length-1);let x=mx-total/2;
-items.forEach((it,i)=>{cx.textAlign="left";cx.fillStyle="#666";cx.fillText(it.label,x,yc);
-const dotX=x+cx.measureText(it.label).width+gapLbl+R;
-cx.beginPath();cx.arc(dotX,yc,R,0,Math.PI*2);cx.fillStyle=it.hex;cx.fill();
-cx.strokeStyle="rgba(0,0,0,.3)";cx.lineWidth=1;cx.stroke();x+=w[i]+gapItem});
-cx.textBaseline=pB;cx.textAlign=pA}
-function drawReceiptPNG(opts){
-const W=400,sc=2,cv=document.createElement("canvas"),cx=cv.getContext("2d");
-const cost=totR(opts.entries,opts.rates);
-let sellRub=0,profit=0,markup=0,margin=0,hasSell=false;
-if(opts.sell&&parseNum(opts.sell.price)>0){hasSell=true;
-sellRub=toR(parseNum(opts.sell.price),opts.sell.currency,opts.sell.rates);
-profit=sellRub-cost;markup=cost>0?(profit/cost)*100:0;margin=sellRub>0?(profit/sellRub)*100:0}
-const cItems=colorItems({body:opts.bodyColor,inter:opts.interColor});
-let tH=60;if(opts.name)tH+=28;tH+=24+20+16+opts.entries.length*38+20+28;
-if(opts.specs)tH+=15;if(opts.trim)tH+=15;if(cItems.length)tH+=17;
-if(hasSell)tH+=140;tH+=50+30;if(opts.vin)tH+=14;
-cv.width=W*sc;cv.height=tH*sc;cx.scale(sc,sc);cx.fillStyle="#fef9e7";cx.fillRect(0,0,W,tH);
-for(let x=6;x<W;x+=12){cx.beginPath();cx.arc(x,0,3,0,Math.PI*2);cx.fillStyle="#fff";cx.fill()}
-const px=28,rx=W-px,mx=W/2;let y=28;cx.textBaseline="top";
-cx.fillStyle="#2c2c2c";cx.font="bold 17px 'Courier New',monospace";cx.textAlign="center";cx.fillText("★ АВТО КАЛЬКУЛЯТОР ★",mx,y);y+=22;
-cx.font="11px 'Courier New',monospace";cx.fillStyle="#888";cx.fillText(hasSell?"ОТЧЁТ ПО СДЕЛКЕ":"РАСЧЁТ СЕБЕСТОИМОСТИ",mx,y);y+=18;
-if(opts.name){cx.fillStyle="#2c2c2c";cx.font="bold 14px 'Courier New',monospace";cx.fillText(fitText(cx,opts.name.toUpperCase(),W-2*px),mx,y);y+=22}
-if(opts.specs){cx.font="10px 'Courier New',monospace";cx.fillStyle="#888";cx.fillText(fitText(cx,opts.specs,W-2*px),mx,y);y+=15}
-if(opts.trim){cx.font="10px 'Courier New',monospace";cx.fillStyle="#888";cx.fillText(fitText(cx,"Комплектация: "+opts.trim,W-2*px),mx,y);y+=15}
-if(cItems.length){drawColorRow(cx,mx,y+7,cItems);y+=17}
-cx.font="10px 'Courier New',monospace";cx.fillStyle="#aaa";cx.fillText(ds(),mx,y);y+=18;
-cx.setLineDash([4,3]);cx.strokeStyle="#ccc";cx.lineWidth=1;cx.beginPath();cx.moveTo(px,y);cx.lineTo(rx,y);cx.stroke();y+=14;
-cx.setLineDash([]);
-opts.entries.forEach(e=>{const cm=curInfo(e.currency);
-const r=entryRate(e,opts.rates),rv=entryRub(e,opts.rates);
-cx.fillStyle="#2c2c2c";cx.font="bold 11px 'Courier New',monospace";cx.textAlign="left";cx.fillText(fitText(cx,e.label,rx-px),px,y);y+=16;
-cx.font="12px 'Courier New',monospace";cx.fillStyle="#888";cx.textAlign="left";
-cx.fillText(fmt(e.amount)+" "+cm.symbol+(e.currency!=="RUB"?" × "+fmtRate(r):""),px+4,y);
-cx.fillStyle="#2c2c2c";cx.font="bold 12px 'Courier New',monospace";cx.textAlign="right";cx.fillText(fmt(rv)+" ₽",rx,y);y+=20});
-cx.setLineDash([]);cx.strokeStyle="#2c2c2c";cx.lineWidth=2;cx.beginPath();cx.moveTo(px,y);cx.lineTo(rx,y);cx.stroke();y+=4;
-cx.beginPath();cx.moveTo(px,y);cx.lineTo(rx,y);cx.stroke();y+=12;
-cx.font="bold 17px 'Courier New',monospace";cx.fillStyle="#2c2c2c";cx.textAlign="left";cx.fillText("СЕБЕСТОИМОСТЬ:",px,y);
-cx.textAlign="right";cx.fillText(fmt(cost)+" ₽",rx,y);y+=22;
-if(hasSell){y+=4;cx.setLineDash([4,3]);cx.strokeStyle="#ccc";cx.lineWidth=1;cx.beginPath();cx.moveTo(px,y);cx.lineTo(rx,y);cx.stroke();y+=12;cx.setLineDash([]);
-const ip=profit>=0;const sCur=curInfo(opts.sell.currency);
-const rows=[[opts.sell.byMarkup?"ЦЕНА ПО НАЦЕНКЕ:":"ЦЕНА ПРОДАЖИ:",fmt(parseNum(opts.sell.price)||0)+" "+sCur.symbol+(opts.sell.currency!=="RUB"?" = "+fmt(sellRub)+" ₽":""),null]];
-if(opts.sell.currency!=="RUB")rows.push(["КУРС ПРОДАЖИ:",fmtRate(parseNum(opts.sell.rates[opts.sell.currency])||0)+" ₽/"+sCur.symbol,null]);
-rows.push(["ПРИБЫЛЬ:",(ip?"+":"")+fmt(profit)+" ₽",ip],["НАЦЕНКА:",(ip?"+":"")+fmtD(markup,1)+"%",ip],["МАРЖА:",(ip?"+":"")+fmtD(margin,1)+"%",ip]);
-rows.forEach(([lab,v,c])=>{cx.font="bold 11px 'Courier New',monospace";cx.fillStyle="#2c2c2c";cx.textAlign="left";cx.fillText(lab,px,y);
-cx.fillStyle=c===null?"#2c2c2c":c?"#1e8449":"#922b21";cx.textAlign="right";cx.fillText(v,rx,y);y+=20})}
-y+=8;cx.setLineDash([4,3]);cx.strokeStyle="#ccc";cx.lineWidth=1;cx.beginPath();cx.moveTo(px,y);cx.lineTo(rx,y);cx.stroke();y+=14;cx.setLineDash([]);
-// VIN — только во ВНУТРЕННЕМ чеке (этот чек «себе»); в клиентском drawClientReceiptPNG его нет
-if(opts.vin){cx.textAlign="left";cx.fillStyle="#bbb";cx.font="9px 'Courier New',monospace";cx.fillText("VIN: "+opts.vin,px,y);y+=14}
-cx.textAlign="center";cx.fillStyle="#aaa";cx.font="10px 'Courier New',monospace";cx.fillText("СПАСИБО ЗА РАСЧЁТ!",mx,y);y+=14;cx.fillText("★ ★ ★",mx,y);
-for(let x=6;x<W;x+=12){cx.beginPath();cx.arc(x,tH,3,0,Math.PI*2);cx.fillStyle="#fff";cx.fill()}
-return cv.toDataURL("image/png")}
-
-function downloadPNG(dataUrl,name){
-try{const a=document.createElement("a");
-const sn=name?name.replace(/[^a-zA-Zа-яА-ЯёЁ0-9\s-]/g,"").replace(/\s+/g,"_"):"авто";
-a.download="Чек_"+sn+"_"+new Date().toLocaleDateString("ru-RU").replace(/\./g,"-")+".png";
-a.href=dataUrl;document.body.appendChild(a);a.click();document.body.removeChild(a)}catch(_){}}
-
+// Оба документа сразу показываем в формате PNG. В клиентский макет передаём
+// только публичные характеристики автомобиля и одну итоговую сумму.
+function receiptCanvas(layout){
+  const w=460,pad=26,right=w-pad,width=w-pad*2;
+  const cv=document.createElement("canvas"),cx=cv.getContext("2d");
+  if(!cx)throw Error("canvas");
+  const ink="#1e252a",muted="#575f68",bronze="#865721",line="#dcdedc";
+  let y=24;
+  const ops=[];
+  function font(size,bold){return (bold?"bold ":"")+size+"px 'Helvetica Neue', 'Segoe UI', 'Roboto', Arial, sans-serif"}
+  function measure(text,size=14,bold=false){cx.font=font(size,bold);return cx.measureText(text).width}
+  function put(text,x,size,bold=false,color=ink,align="left",max=width){
+    const top=y;
+    ops.push(()=>{
+      cx.textAlign=align;cx.font=font(size,bold);cx.fillStyle=color;
+      cx.fillText(String(text),x,top,max)
+    })
+  }
+  function block(text,size=14,bold=false,color=ink){
+    let part="";
+    for(const word of String(text).trim().split(/\s+/)){
+      const next=part?part+" "+word:word;
+      if(measure(next,size,bold)<=width){part=next;continue}
+      if(part){put(part,pad,size,bold,color);y+=size+6;part=""}
+      for(const ch of word){
+        if(measure(part+ch,size,bold)>width){put(part,pad,size,bold,color);y+=size+6;part=""}
+        part+=ch
+      }
+    }
+    if(part){put(part,pad,size,bold,color);y+=size+6}
+  }
+  function gap(n){y+=n}
+  function rule(){
+    const top=y+6;
+    ops.push(()=>{cx.fillStyle=line;cx.fillRect(pad,top,width,1)});
+    y+=22
+  }
+  function pair(label,value,size=14,color=ink){
+    if(measure(label,14)+18+measure(value,size,true)>width)block(label,14,false,muted);
+    else put(label,pad,14,false,muted);
+    put(value,right,size,true,color,"right");y+=size+11
+  }
+  function vehicle(name,info){
+    block(name||"Автомобиль",23,true);
+    block(carSpecsStr(info),15,false,muted);
+    if(info.trim)block(info.trim,15,false,muted);
+    const colors=[["Кузов",normColor(info.body)],["Салон",normColor(info.inter)]].filter(([,hex])=>hex);
+    if(colors.length){
+      gap(4);const top=y;
+      colors.forEach(([label,hex],i)=>{
+        const x=pad+width/2*i,cl=colorLabel(hex);
+        ops.push(()=>{
+          cx.beginPath();cx.arc(x+7,top+7,6,0,Math.PI*2);cx.fillStyle=hex;cx.fill();
+          cx.lineWidth=1;cx.strokeStyle="#b9bbbc";cx.stroke()
+        });
+        put(label+(cl[0]==="#"?"":" · "+cl),x+20,13,false,muted,"left",width/2-24)
+      });
+      gap(22)
+    }
+  }
+  const total=value=>{put(value,pad,30,true);gap(36)};
+  layout({block,vehicle,pair,gap,rule,ink,muted,bronze,total});
+  rule();pair("AvtoCalc",ds(),13,muted);
+  // Ограничиваем память при большом числе оплат. Неполное изображение не выдаём.
+  const height=Math.ceil(y+10),scale=Math.min(2,8192/height);
+  if(scale<1)throw Error("size");
+  cv.width=Math.ceil(w*scale);cv.height=Math.ceil(height*scale);
+  cx.scale(scale,scale);cx.fillStyle="#fcfbf8";cx.fillRect(0,0,w,height);
+  cx.fillStyle=bronze;cx.fillRect(pad,0,54,4);
+  cx.textBaseline="top";
+  for(const draw of ops)draw();
+  const data=cv.toDataURL("image/png");
+  if(!data||data==="data:,")throw Error("PNG");
+  return data
+}
+function drawReceiptPNG({name,info,entries,rates,sale,soldOn}){
+  const cost=totR(entries,rates);
+  if(!entries.length||entries.some(e=>!(entryRub(e,rates)>0)))throw Error("cost");
+  return receiptCanvas(({block,vehicle,pair,gap,rule,bronze,muted})=>{
+    block("ВНУТРЕННИЙ РАСЧЁТ   /   "+(soldOn?"ПРОДАЖА":"ПЛАН"),13,true,bronze);
+    gap(10);vehicle(name,info);
+    if(info.vin)block("VIN   "+info.vin,13,false,muted);
+    if(soldOn)block("Дата продажи   "+soldOn,13,false,muted);
+    rule();
+    for(const e of entries){
+      const amount=fmt(e.amount)+" "+curInfo(e.currency).symbol;
+      if(e.currency!=="RUB"){
+        block(e.label,14,true);
+        pair(amount+" × "+fmtRate(entryRate(e,rates)),fmt(entryRub(e,rates))+" ₽");
+        if(e.source)block(e.source,12,false,muted);
+        gap(5)
+      }else pair(e.label,amount)
+    }
+    rule();pair("Себестоимость",fmt(cost)+" ₽",19);
+    const roundedRows=entries.reduce((s,e)=>s+roundPrice(entryRub(e,rates)),0);
+    if(roundPrice(roundedRows)!==roundPrice(cost)||(sale&&roundPrice(roundPrice(sale.rub)-roundPrice(cost))!==roundPrice(sale.rub-cost)))
+      block("Итоги рассчитаны до округления отдельных сумм до копеек.",12,false,muted);
+    if(!sale)return;
+    const profit=sale.rub-cost;
+    if(sale.currency!=="RUB"){
+      pair(soldOn?"Продажа":"Плановая цена",fmt(sale.amount)+" "+curInfo(sale.currency).symbol);
+      pair("Курс "+sale.currency,fmtRate(sale.rate)+" ₽")
+    }
+    pair(soldOn?"Цена продажи":sale.byMarkup?"Цена по наценке":"Цена клиенту",fmt(sale.rub)+" ₽",17);
+    rule();pair(profit<0?soldOn?"Убыток":"Плановый убыток":soldOn?"Прибыль":"Плановая прибыль",signedMoney(profit),20,profit<0?"#a63428":"#176244");
+    pair("Маржа",fmtD(profit/sale.rub*100,2)+"%");pair("Наценка",fmtD(profit/cost*100,2)+"%")
+  })
+}
+function calcReceiptError(){
+  if(S.display!=="0"||S.editingEntry!==null)return "Завершите ввод расхода или очистите поле суммы.";
+  if(!S.entries.length||S.entries.some(e=>!(entryRub(e,S.rates)>0)))return "Проверьте суммы и курсы расходов.";
+  const pd=pCalc(totR(S.entries,S.rates));
+  if(pd.invalid||pd.noRate||(!pd.sell&&String(S.targetMarkup).trim())||(pd.sell>0&&!(roundPrice(pd.sell)>0)))
+    return "Проверьте цену, курс продажи и наценку.";
+  return ""
+}
 function buildCalcReceiptPNG(){
-// эффективная цена (pCalc): ручная, а если её нет — по целевой наценке %, чтобы чек
-// пересчитывался от процента сразу, без кнопки «→ В ПРОДАЖУ»
-const pd=pCalc(totR(S.entries,S.rates));
-return drawReceiptPNG({name:S.carName.trim(),rates:S.rates,entries:S.entries,
-specs:carSpecsStr(S.carInfo),trim:S.carInfo.trim,vin:S.carInfo.vin,
-bodyColor:S.carInfo.body,interColor:S.carInfo.inter,
-sell:pd.sell>0?(pd.byMarkup?{price:String(roundPrice(pd.sell)),currency:"RUB",rates:S.rates,byMarkup:true}
-:{price:String(parseRub(S.sellPrice)||0),currency:S.sellCurrency,rates:S.rates}):null})}
+  if(calcReceiptError())throw Error("input");
+  const pd=pCalc(totR(S.entries,S.rates));
+  return drawReceiptPNG({name:S.carName.trim(),info:S.carInfo,entries:S.entries,rates:S.rates,
+    sale:pd.sell>0?{rub:pd.sell,currency:pd.byMarkup?"RUB":S.sellCurrency,byMarkup:pd.byMarkup,
+      amount:money(S.sellPrice),rate:inputRate(S.rates[S.sellCurrency])}:null})
+}
 function buildCarReceiptPNG(car){
-const ci=car.info||{};
-return drawReceiptPNG({name:car.name,rates:carRates(car),entries:car.entries,
-specs:carSpecsStr(ci),trim:ci.trim,vin:ci.vin,
-bodyColor:ci.body,interColor:ci.inter,
-sell:car.status==="sold"&&parseNum(car.sellPrice)>0?{price:car.sellPrice,currency:car.sellCurrency,
-rates:carSellRates(car)}:null})}
-
-// ===== ШАРИНГ ЧЕКА =====
-// dataURL → Blob синхронно (через fetch потерялся бы user gesture для navigator.share)
-function dataUrlToBlob(du){const b=du.split(",")[1];const bin=atob(b);
-const u8=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);
-return new Blob([u8],{type:"image/png"})}
-function shareReceipt(dataUrl,name){
-try{
-const sn=name?name.replace(/[^a-zA-Zа-яА-ЯёЁ0-9\s-]/g,"").replace(/\s+/g,"_"):"авто";
-const file=new File([dataUrlToBlob(dataUrl)],"Чек_"+sn+".png",{type:"image/png"});
-if(navigator.canShare&&navigator.canShare({files:[file]})){
-// отмена пользователем (AbortError) — не ошибка; прочие сбои — скачиваем как запасной вариант
-navigator.share({files:[file]}).catch(err=>{if(!err||err.name!=="AbortError")downloadPNG(dataUrl,name)});
-return}
-}catch(e){}
-// устройство не умеет делиться файлами — просто скачиваем
-downloadPNG(dataUrl,name)}
-
-function saveCalcReceipt(){
-const du=buildCalcReceiptPNG();
-S.receiptImage=du;downloadPNG(du,S.carName.trim());render();
-setTimeout(()=>document.getElementById("saved-img")?.scrollIntoView({behavior:"smooth"}),100)}
-function shareCalcReceipt(){
-showConfirm("Внутренний чек содержит расходы, прибыль и данные автомобиля. Для покупателя используйте «Чек клиенту» в карточке. Поделиться внутренним чеком?",()=>shareReceipt(buildCalcReceiptPNG(),S.carName.trim()))}
-
-function carReceipt(id){
-const car=S.warehouse.find(c=>c.id===id);if(!car)return;
-const du=buildCarReceiptPNG(car);
-S.carReceipts[id]=du;S.expandedCar=id;downloadPNG(du,car.name);render()}
-
-// ===== ЧЕК ДЛЯ КЛИЕНТА =====
-// Понятный документ для покупателя: авто (год, цвета, объём, комплектация) + ИТОГОВАЯ цена.
-// БЕЗ разбивки расходов и комиссии (это внутренняя кухня — клиент видит только финальную сумму),
-// БЕЗ VIN, без заметок и внутренних меток менеджера.
+  if(!priced(car))throw Error("price");
+  const sold=car.status==="sold",rub=sold?carSellRub(car):parseNum(car.askPrice);
+  const quote=sold?{amount:parseNum(car.sellPrice),currency:car.sellCurrency,rate:carSellRate(car)}:car.quote;
+  const matches=quote&&roundPrice(quote.amount*quote.rate)===roundPrice(rub);
+  return drawReceiptPNG({name:car.name,info:car.info||{},entries:car.entries,rates:carRates(car),
+    soldOn:sold?(car.sellDate?dShort(car.sellDate):"не указана"):"",
+    sale:rub>0?{...(matches?quote:{currency:"RUB"}),rub}:null})
+}
 function drawClientReceiptPNG(car){
-const W=400,sc=2,cv=document.createElement("canvas"),cx=cv.getContext("2d");
-const sold=car.status==="sold";
-const finalP=sold?carSellRub(car):(parseNum(car.askPrice)||0);
-const info=car.info||{},specs=carSpecsStr(info);
-const cItems=colorItems(info);
-let tH=64;
-if(specs)tH+=16;if(info.trim)tH+=16;if(cItems.length)tH+=18;
-tH+=16;      // строка даты
-tH+=24+40;   // подпись «ЦЕНА ДЛЯ ВАС» + крупная итоговая цена
-tH+=46;      // разделители + звёзды
-cv.width=W*sc;cv.height=tH*sc;cx.scale(sc,sc);cx.fillStyle="#fef9e7";cx.fillRect(0,0,W,tH);
-for(let x=6;x<W;x+=12){cx.beginPath();cx.arc(x,0,3,0,Math.PI*2);cx.fillStyle="#fff";cx.fill()}
-const px=28,rx=W-px,mx=W/2;let y=26;cx.textBaseline="top";
-cx.fillStyle="#2c2c2c";cx.font="bold 16px 'Courier New',monospace";cx.textAlign="center";
-cx.fillText(fitText(cx,"🚗 "+String(car.name||"").toUpperCase(),W-2*px),mx,y);y+=22;
-if(specs){cx.font="11px 'Courier New',monospace";cx.fillStyle="#666";cx.fillText(fitText(cx,specs,W-2*px),mx,y);y+=16}
-if(info.trim){cx.font="11px 'Courier New',monospace";cx.fillStyle="#666";cx.fillText(fitText(cx,"Комплектация: "+info.trim,W-2*px),mx,y);y+=16}
-if(cItems.length){drawColorRow(cx,mx,y+8,cItems);y+=18}
-cx.font="10px 'Courier New',monospace";cx.fillStyle="#aaa";cx.fillText(ds(),mx,y);y+=16;
-cx.setLineDash([4,3]);cx.strokeStyle="#ccc";cx.lineWidth=1;cx.beginPath();cx.moveTo(px,y);cx.lineTo(rx,y);cx.stroke();y+=16;cx.setLineDash([]);
-cx.font="bold 11px 'Courier New',monospace";cx.fillStyle="#888";cx.textAlign="center";cx.fillText(sold?"ЦЕНА:":"ЦЕНА ДЛЯ ВАС:",mx,y);y+=24;
-cx.fillStyle="#2c2c2c";cx.font="bold 26px 'Courier New',monospace";
-cx.fillText(finalP>0?fmt(finalP)+" ₽":"ЦЕНА ПО ЗАПРОСУ",mx,y);y+=40;
-cx.setLineDash([4,3]);cx.strokeStyle="#ccc";cx.lineWidth=1;cx.beginPath();cx.moveTo(px,y);cx.lineTo(rx,y);cx.stroke();y+=14;cx.setLineDash([]);
-cx.textAlign="center";cx.fillStyle="#aaa";cx.font="10px 'Courier New',monospace";cx.fillText("★ ★ ★",mx,y);
-for(let x=6;x<W;x+=12){cx.beginPath();cx.arc(x,tH,3,0,Math.PI*2);cx.fillStyle="#fff";cx.fill()}
-return cv.toDataURL("image/png")}
-function carClientShare(id){
-const car=S.warehouse.find(c=>c.id===id);if(!car)return;
-const price=roundPrice(car.status==="sold"?carSellRub(car):(parseNum(car.askPrice)||0));
-// нет цены (продажа без курса / сток без цены) — не шлём пустой чек «по запросу» и не пишем историю
-if(!(price>0)){alert("Нет цены для чека — проверьте цену/курс продажи или задайте цену клиенту");return}
-const du=drawClientReceiptPNG(car);
-// фиксируем в истории, какое предложение сформировано (дедуп одинаковых подряд — защита от двойного тапа)
-if(pushQuoteHist(car,price)){touch(car);saveWH();cloudUpsert(car);render()}
-shareReceipt(du,car.name+" клиенту")}
+  const sold=car.status==="sold",rub=sold?carSellRub(car):money(car.askPrice);
+  if(!(roundPrice(rub)>0))throw Error("price");
+  const {vin,year,vol,trim,body,inter}=car.info||{};
+  // Убираем также дублирование известного VIN в названии или комплектации.
+  const token=normVin(vin);
+  const clean=value=>token.length>=6?String(value||"").replace(new RegExp(token,"gi"),"").trim():String(value||"");
+  const info={year:clean(year),vol:clean(vol),trim:clean(trim),body,inter};
+  return receiptCanvas(({block,vehicle,rule,gap,bronze,muted,total})=>{
+    block(sold?"СТОИМОСТЬ АВТОМОБИЛЯ":"ПРЕДЛОЖЕНИЕ",13,true,bronze);
+    gap(18);vehicle(clean(car.name),info);gap(10);rule();
+    block(sold?"Цена продажи":"Цена для вас",15,false,muted);
+    gap(2);total(fmt(rub)+" ₽");gap(4)
+  })
+}
+const receiptFailure="Не удалось сформировать изображение. Проверьте данные и повторите попытку.";
+function receiptHTML(id){
+  const car=id?S.warehouse.find(c=>c.id===id):null;
+  const error=id?(!car||!priced(car)?"Проверьте суммы и курсы.":""):calcReceiptError();
+  const arg=id?"'"+esc(id)+"'":"null";
+  let du="";
+  if(!error)try{du=id?buildCarReceiptPNG(car):buildCalcReceiptPNG()}catch(_){}
+  return `<section class="receipt-wrap" id="${id?"car-receipt":"receipt-section"}">
+    <div class="bill-head"><h3>Чек себе</h3><button onclick="closeReceipt(${arg})">Закрыть</button></div>
+    ${du?`<img alt="Чек себе с расходами" src="${du}">
+    <div class="tools"><button onclick="saveCalcReceipt(${arg})">Скачать PNG</button>
+    <button class="share-file" onclick="shareCalcReceipt(${arg})">Поделиться</button></div>`:
+    `<p class="price-alert">${error||receiptFailure}</p>`}</section>`
+}
+function closeReceipt(id){
+  if(id)delete S.carReceipts[id];else S.showReceipt=false;
+  render()
+}
+function carReceipt(id){
+  S.clientQuote=null;S.carReceipts={[id]:true};S.expandedCar=id;render();jumpTo("car-receipt")
+}
+function internalFile(id,share){
+  if(screenLocked())return;
+  const car=id?S.warehouse.find(c=>c.id===id):null;
+  if(id&&!car)return;
+  if(!id&&calcReceiptError()){alert(calcReceiptError());return}
+  let du;
+  try{du=id?buildCarReceiptPNG(car):buildCalcReceiptPNG()}catch(_){alert(receiptFailure);return}
+  const name="Себе_"+(id?car.name:S.carName.trim());
+  if(!share)return downloadPNG(du,name);
+  showConfirm("Внутренний чек содержит расходы, прибыль и данные автомобиля. Поделиться чеком для себя?",
+    ()=>{if(!screenLocked())shareReceipt(du,name)})
+}
+function saveCalcReceipt(id){internalFile(id,false)}
+function shareCalcReceipt(id){internalFile(id,true)}
+function receiptName(name){
+  return String(name).replace(/[^a-zA-Zа-яА-ЯёЁ0-9_\s-]/g,"").trim().replace(/\s+/g,"_").slice(0,70)
+    +"_"+todayStr()+"_"+new Date().toTimeString().slice(0,8).replace(/:/g,"-")+".png"
+}
+function downloadPNG(dataUrl,name){
+  try{
+    const a=document.createElement("a");
+    a.download=receiptName(name);a.href=dataUrl;document.body.appendChild(a);
+    try{a.click()}finally{document.body.removeChild(a)}
+  }catch(_){alert("Не удалось скачать чек. Сохраните изображение из предпросмотра.")}
+}
+function dataUrlToBlob(du){
+  const bin=atob(du.split(",")[1]),bytes=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+  return new Blob([bytes],{type:"image/png"})
+}
+function shareReceipt(dataUrl,name){
+  try{
+    const file=new File([dataUrlToBlob(dataUrl)],receiptName(name),{type:"image/png"});
+    if(navigator.canShare?.({files:[file]})&&navigator.share){
+      navigator.share({files:[file]}).catch(err=>{
+        if(err?.name!=="AbortError"&&!screenLocked())downloadPNG(dataUrl,name)
+      });
+      return
+    }
+  }catch(_){}
+  downloadPNG(dataUrl,name)
+}

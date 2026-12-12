@@ -13,11 +13,11 @@ EUR:{symbol:"€",cls:"eur",label:"ЕВРО",cbr:"EUR"},
 USD:{symbol:"$",cls:"usd",label:"ДОЛЛАР",cbr:"USD"}};
 // Без справочных значений при первом открытии. Не выдаём пример за курс сделки.
 const DEFAULT_RATES={EUR:"",USD:""};
-const DEFAULT_ACTIVE=["EUR","USD"];
+const DEFAULT_ACTIVE=["USD","EUR"];
 
 let S={carName:"",rates:{...DEFAULT_RATES},activeCur:[...DEFAULT_ACTIVE],entries:[],curCat:0,display:"0",
 carInfo:{vin:"",year:"",body:"",inter:"",vol:"",trim:""},showCarInfo:false,
-showReceipt:false,showSettings:true,showProfit:true,sellPrice:"",sellCurrency:"RUB",receiptImage:null,
+showReceipt:false,showSettings:false,preferences:false,sellPrice:"",sellCurrency:"RUB",
 warehouse:[],expandedCar:null,sellingCarId:null,whSearch:"",whSort:"new",histOpen:false,
 sellFormPrice:"",sellFormCurr:"RUB",sellFormRate:"",sellFormDate:"",sellEditMode:false,
 editingEntry:null,editValue:"",editCurr:"RUB",editRate:"",
@@ -62,7 +62,8 @@ S.carName=String(dd.carName||"");S.display=/^\d{1,13}(?:\.\d{0,2})?$/.test(dd.di
 S.rateSources=cleanSources(dd.rateSources);
 // миграция со старого формата (eurRate/usdRate) на карту курсов
 S.rates=dd.rates?{...DEFAULT_RATES,...dd.rates}:{...DEFAULT_RATES,EUR:dd.eurRate||DEFAULT_RATES.EUR,USD:dd.usdRate||DEFAULT_RATES.USD};
-S.activeCur=Array.isArray(dd.activeCur)&&dd.activeCur.length?dd.activeCur.filter(c=>CUR[c]&&c!=="RUB"):[...DEFAULT_ACTIVE];
+S.activeCur=Array.isArray(dd.activeCur)?[...new Set(dd.activeCur.filter(c=>DEFAULT_ACTIVE.includes(c)))]:[];
+if(!S.activeCur.length)S.activeCur=[...DEFAULT_ACTIVE];
 S.entries=(Array.isArray(dd.entries)?dd.entries:[]).map(normalizeEntry).filter(Boolean);
 S.curCat=Number.isInteger(dd.curCat)&&CATS[dd.curCat]?dd.curCat:0;S.sellPrice=dd.sellPrice||"";S.targetMarkup=dd.targetMarkup||"";
 S.carInfo=normCarInfo(dd.carInfo);

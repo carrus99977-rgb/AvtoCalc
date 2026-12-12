@@ -11,7 +11,7 @@ const MIME = {".html":"text/html; charset=utf-8",".js":"text/javascript; charset
 function wrap(res){res.status=c=>{res.statusCode=c;return res};
   res.json=o=>{res.setHeader("Content-Type","application/json; charset=utf-8");res.end(JSON.stringify(o))};
   return res}
-const api = {"/api/usdt": require("./api/usdt.js"), "/api/market": require("./api/market.js")};
+const api = {"/api/cbr": require("./api/cbr.js"), "/api/usdt": require("./api/usdt.js"), "/api/market": require("./api/market.js")};
 http.createServer(async (req, res) => {
   const p = new URL(req.url, "http://localhost").pathname;
   if (api[p]) { try { await api[p](req, wrap(res)) } catch (e) { res.statusCode = 500; res.end("proxy error: " + e.message) } return }
@@ -27,4 +27,4 @@ http.createServer(async (req, res) => {
     if (err) { res.statusCode = 404; res.end("404"); return }
     res.setHeader("Content-Type", MIME[path.extname(f).toLowerCase()] || "application/octet-stream");
     res.end(data) });
-}).listen(PORT, "127.0.0.1", () => console.log("AvtoCalc dev server: http://localhost:" + PORT + " (static + /api/usdt + /api/market)"));
+}).listen(PORT, "127.0.0.1", () => console.log("AvtoCalc dev server: http://localhost:" + PORT + " (static + /api/usdt + /api/market + /api/cbr)"));

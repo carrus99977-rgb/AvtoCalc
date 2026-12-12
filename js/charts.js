@@ -138,4 +138,4 @@ return `<div class="coll-box">${head}
 
 // --- сборка и частичная перерисовка ---
 function chartsInnerHTML(){_monthsCache=null;return monthsChartHTML()+donutChartHTML()+carsChartHTML()}
-function rCharts(){const el=document.getElementById("charts-wrap");if(el)el.innerHTML=chartsInnerHTML()}
+function rCharts(){if(screenLocked())return;const el=document.getElementById("stats-all");if(el)el.outerHTML=statsHTML()}
