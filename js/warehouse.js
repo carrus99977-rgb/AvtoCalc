@@ -23,7 +23,7 @@ showConfirm("В базе уже есть автомобиль с этим VIN. �
 S.warehouse.unshift({id:uid(),name:S.carName.trim(),date:new Date().toISOString(),
 rates:cleanRates,eurRate:cleanRates.EUR||"",usdRate:cleanRates.USD||"",
 entries:JSON.parse(JSON.stringify(S.entries)),note:"",updatedAt:new Date().toISOString(),
-info:normCarInfo(S.carInfo),askPrice,quote,
+info:normCarInfo(S.carInfo),askPrice,quote,offers:[],
 status,transitCheckAt:status==="transit"?new Date().toISOString():null,
 sellPrice:"",sellCurrency:"RUB",sellDate:null,sellRates:null,sellEurRate:"",sellUsdRate:"",history:[]});
 addHist(S.warehouse[0],"created",fmt(carCost(S.warehouse[0]))+" ₽"+(status==="estimate"?" · прикидка":status==="transit"?" · в пути":""));
@@ -181,92 +181,6 @@ touch(car);saveWH();cloudUpsert(car);render()})}
 function togExp(id){S.carReceipts={};S.expandedCar=S.expandedCar===id?null:id;S.sellingCarId=null;S.sellEditMode=false;S.histOpen=false;S.clientQuote=null;S.rateApply=null;S.listBuilder=null;
 if(S.editingCarId!==id)S.editingCarId=null;render()}
 function togHist(){S.histOpen=!S.histOpen;render()}
-
-// Одна форма для предложения и чека проданного автомобиля.
-// Для продажи цена берётся из сделки, менять её здесь нельзя.
-function openClientQuote(id){
-  const car=S.warehouse.find(c=>c.id===id);if(!car||!priced(car)){alert("Проверьте цену и курсы автомобиля.");return}
-  const sold=car.status==="sold";
-  S.sellingCarId=null;S.sellEditMode=false;S.editingCarId=null;S.expandedCar=id;
-  S.carReceipts={};S.clientQuote={id,version:car.updatedAt,pct:"",add:"",
-    price:sold?String(roundPrice(carSellRub(car))):car.askPrice||"",save:false};
-  render();jumpTo("quote-form")
-}
-function closeClientQuote(){S.clientQuote=null;render()}
-function quotePreview(car,q){
-  q.preview=null;
-  if(!car||car.id!==q.id||car.updatedAt!==q.version)return "Карточка изменилась. Откройте предложение заново.";
-  const price=money(q.price);
-  if(!(price>0))return q.price?MONEY_HINT:"Укажите цену или рассчитайте её по наценке.";
-  try{
-    const du=drawClientReceiptPNG({...car,askPrice:String(price)});
-    q.preview={price,du};
-    return `<img src="${du}" alt="Чек клиенту на ${fmt(price)} ₽">`
-  }catch(_){return receiptFailure}
-}
-function rClientQuotePv(){
-  const el=document.getElementById("cq-pv"),q=S.clientQuote;
-  if(el&&q)el.innerHTML=quotePreview(S.warehouse.find(c=>c.id===q.id),q)
-}
-function changeQuoteField(field,value){
-  const q=S.clientQuote;if(!q)return;
-  q[field]=value;
-  if(field==="price"){
-    q.pct=q.add="";
-    for(const key of ["pct","add"]){const el=document.getElementById("cq-"+key);if(el)el.value=""}
-  }else{
-    q.price="";const el=document.getElementById("cq-price");if(el)el.value=""
-  }
-  rClientQuotePv()
-}
-function calcClientQuote(id){
-  const car=S.warehouse.find(c=>c.id===id),q=S.clientQuote;
-  if(!car||car.status==="sold"||q?.id!==id||!validSurcharge(q))return;
-  const pct=lbNum(q.pct),add=money(q.add);
-  if(!Number.isFinite(pct)&&!(add>0)){alert("Введите процент или сумму наценки.");return}
-  q.price=String(roundPrice(carCost(car)*(1+(pct||0)/100)+(add||0)));render()
-}
-function sendClientQuote(id,dl){
-  const car=S.warehouse.find(c=>c.id===id),q=S.clientQuote;
-  if(!car||q?.id!==id||screenLocked())return;
-  if(car.updatedAt!==q.version){alert("Карточка изменилась. Откройте предложение заново.");return}
-  const sold=car.status==="sold",price=sold?roundPrice(carSellRub(car)):money(q.price);
-  if(!(price>0)||q.preview?.price!==price){alert("Проверьте цену и предпросмотр чека.");return}
-  const du=q.preview.du,change=!sold&&q.save&&money(car.askPrice)!==price;
-  const previous={askPrice:car.askPrice,quote:car.quote,updatedAt:car.updatedAt,history:[...(car.history||[])]};
-  if(change){car.askPrice=String(price);car.quote=null}
-  // Учитываем формирование предложения, не доставку сообщения.
-  if(!sold&&(pushQuoteHist(car,price)||change)){
-    touch(car);
-    if(!saveWH()){Object.assign(car,previous);return}
-    cloudUpsert(car)
-  }
-  S.clientQuote=null;
-  const name="Клиенту_"+(car.status==="sold"?"Продажа":"Предложение");
-  if(dl)downloadPNG(du,name);else shareReceipt(du,name);
-  render()
-}
-function quoteFormHTML(car,q){
-  const id=esc(car.id),sold=car.status==="sold";
-  return `<section id="quote-form" class="wh-sell-form">
-    <div class="bill-head"><h3>Чек клиенту</h3><button onclick="closeClientQuote()">Закрыть</button></div>
-    ${sold?"":`<label class="sell-rate-lbl" for="cq-price">Цена клиенту, ₽</label>
-    <input id="cq-price" type="text" inputmode="decimal" maxlength="32" class="wh-sell-input" placeholder="Укажите цену" value="${esc(q.price)}" oninput="changeQuoteField('price',this.value)">
-    <details class="more-actions" ${q.pct||q.add?"open":""}><summary>Рассчитать по наценке</summary>
-      <div class="bulk-rate-row">
-        <label class="bulk-rate-field">Наценка, %<input id="cq-pct" type="text" inputmode="decimal" maxlength="8" class="edit-input" placeholder="15" value="${esc(q.pct)}" oninput="changeQuoteField('pct',this.value)"></label>
-        <label class="bulk-rate-field">Добавить, ₽<input id="cq-add" type="text" inputmode="decimal" maxlength="32" class="edit-input" placeholder="0" value="${esc(q.add)}" oninput="changeQuoteField('add',this.value)"></label>
-        <button onclick="calcClientQuote('${id}')">Рассчитать</button>
-      </div>
-    </details>
-    <label class="remember-price"><input type="checkbox" ${q.save?"checked":""} onchange="S.clientQuote.save=this.checked"> Запомнить цену в карточке</label>`}
-    <p class="quote-preview">Клиент увидит только это изображение. Проверьте название и комплектацию.</p>
-    <div id="cq-pv" aria-live="polite">${quotePreview(car,q)}</div>
-    <div class="tools">
-      <button class="solid share-file" onclick="sendClientQuote('${id}',false)">Поделиться</button>
-      <button onclick="sendClientQuote('${id}',true)">Скачать PNG</button></div>
-    </section>`
-}
 
 // ===== МАССОВОЕ ПРИМЕНЕНИЕ РЫНОЧНОГО КУРСА (стоки + прикидки) =====
 // Перебивает курс ВСЕХ валютных позиций выбранных машин на рыночный (Камкомбанк, можно поправить) —
@@ -815,6 +729,7 @@ h+=`<div class="car-buttons">
 </details>`;
 if(car.info?.vin)h+=`<div class="wh-detail-row"><span class="wh-detail-lbl">VIN</span><span class="wh-detail-val selectable">${esc(car.info.vin)}</span></div>`;
 if(S.carReceipts[car.id]===true)h+=receiptHTML(car.id);
+if(car.offers?.length)h+=`<button class="offer-archive" onclick="openClientQuote('${id}','detail',${car.offers.length})">Предложения клиенту · ${car.offers.length}<span>Открыть ›</span></button>`;
 const hist=carHistory(car);
 h+=`<div class="wh-hist"><div class="wh-hist-head" onclick="event.stopPropagation();togHist()">
 <span>🕓 История (${hist.length})</span><span class="coll-arrow" style="transform:rotate(${S.histOpen?180:0}deg)">▾</span></div>`;

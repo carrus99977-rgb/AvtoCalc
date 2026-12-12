@@ -1,5 +1,5 @@
 const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');
-const files='core cbr cloud calc warehouse vin charts stats receipt export main'.split(' ');
+const files='core cbr cloud calc warehouse vin charts stats offers receipt export main'.split(' ');
 // Изолированный браузерный контекст. Все операции ввода-вывода моделируются в памяти.
 let store=new Map(), rendered={}, alerts=[], drawn=[], requests=[], downloads=[], callbacks={};
 const ctx=new Proxy({measureText:s=>({width:String(s).length*6}),fillText:s=>drawn.push(s)},{get:(obj,x)=>obj[x]||(()=>{})});
@@ -114,28 +114,28 @@ const handlers=html=>{
  const ids=[...html.matchAll(/\\sid="([^"]+)"/g)].map(m=>m[1]);assert.equal(ids.length,new Set(ids).size);
  for(const [,s] of html.matchAll(/\\son(?:click|input|change)="([^"]+)"/g))new Function("event",s)
 };
-openClientQuote(car.id);handlers(rendered.app.innerHTML);assert(S.clientQuote.preview);
+openClientQuote(car.id,"short");handlers(rendered.app.innerHTML);assert(S.clientQuote.preview);
 changeQuoteField("pct","10");assert.equal(S.clientQuote.preview,null);sendClientQuote(car.id,true);assert.equal(images.length,0);
 changeQuoteField("add","1000,25");calcClientQuote(car.id);assert.equal(S.clientQuote.preview.price,11881000.25);
 const previewDu=S.clientQuote.preview.du;sendClientQuote(car.id,true);
 assert.equal(images[0].du,previewDu);assert(images[0].name.startsWith("Клиенту_"));assert.equal(car.askPrice,"13500045");
 assert.equal(car.history.at(-1).e,"quoted");const histLen=car.history.length;
-openClientQuote(car.id);changeQuoteField("price","11881000.25");sendClientQuote(car.id,true);assert.equal(car.history.length,histLen);
-openClientQuote(car.id);changeQuoteField("price","12340000,42");S.clientQuote.save=true;
+openClientQuote(car.id,"short");changeQuoteField("price","11881000.25");sendClientQuote(car.id,true);assert.equal(car.history.length,histLen);
+openClientQuote(car.id,"short");changeQuoteField("price","12340000,42");S.clientQuote.save=true;
 const storeSave=localStorage.setItem;localStorage.setItem=()=>{throw Error("disk")};
 sendClientQuote(car.id,true);assert.equal(car.askPrice,"13500045");assert.equal(car.history.length,histLen);assert.equal(images.length,2);
 localStorage.setItem=storeSave;sendClientQuote(car.id,true);assert.equal(car.askPrice,"12340000.42");assert.equal(car.quote,null);
-openClientQuote(car.id);touch(car);sendClientQuote(car.id,true);assert.equal(images.length,3);closeClientQuote();
+openClientQuote(car.id,"short");touch(car);sendClientQuote(car.id,true);assert.equal(images.length,3);closeClientQuote();
 carReceipt(car.id);handlers(rendered.app.innerHTML);saveCalcReceipt(car.id);assert(images.at(-1).name.startsWith("Себе_"));
 navigator.canShare=()=>true;navigator.share=async payload=>{shares.push(payload)};
 shareCalcReceipt(car.id);assert(S.confirmAction);hideConfirm();assert.equal(shares.length,0);
 shareCalcReceipt(car.id);confirmYes();assert.equal(shares.length,1);assert(shares[0].files[0].name.startsWith("Себе_"));
-openClientQuote(car.id);sendClientQuote(car.id,false);
+openClientQuote(car.id,"short");sendClientQuote(car.id,false);
 assert.equal(shares.length,2);assert(shares[1].files[0].name.startsWith("Клиенту_"));assert.equal(shares[1].files[0].type,"image/png");
 assert.deepEqual(Object.keys(shares[1]),["files"]);
-navigator.share=async()=>{throw {name:"AbortError"}};openClientQuote(car.id);sendClientQuote(car.id,false);
+navigator.share=async()=>{throw {name:"AbortError"}};openClientQuote(car.id,"short");sendClientQuote(car.id,false);
 await new Promise(r=>delay(r,1));assert.equal(images.length,4);
-navigator.share=async()=>{throw Error("unavailable")};openClientQuote(car.id);sendClientQuote(car.id,false);
+navigator.share=async()=>{throw Error("unavailable")};openClientQuote(car.id,"short");sendClientQuote(car.id,false);
 await new Promise(r=>delay(r,1));assert.equal(images.length,5);
 delete navigator.canShare;delete navigator.share;document.createElement=originalCreate;
 startCarEdit(car.id);handlers(rendered.app.innerHTML);setEditEntryCat(0,"other");rmEditEntry(1);confirmYes();
@@ -144,7 +144,7 @@ startSell(car.id);setSellFormCur(car.id,"EUR");S.sellFormPrice="100000,50";S.sel
 S.rates.EUR="155";clientOnly("9 950 049,75 ₽");
 const soldReceipt=imgText(()=>buildCarReceiptPNG(car));
 for(const part of ["9 950 049,75 ₽","-849 950,25 ₽","Убыток","99,50","Дата продажи"])assert(soldReceipt.includes(part),part);
-openClientQuote(car.id);assert.equal(S.clientQuote.preview.price,9950049.75);assert(!rendered.app.innerHTML.includes('id="cq-price"'));closeClientQuote();
+openClientQuote(car.id,"short");assert.equal(S.clientQuote.preview.price,9950049.75);assert(!rendered.app.innerHTML.includes('id="cq-price"'));closeClientQuote();
 const now=new Date(),earlier=new Date(now.getFullYear(),now.getMonth()-1,10);
 S.warehouse.push({...structuredClone(car),id:"prior",name:"Other",sellDate:earlier.toISOString()});
 assert.equal(scopedSold().length,2);statsHTML();selMonth(11);assert.equal(scopedSold().length,1);selAll();assert.equal(scopedSold().length,2);
@@ -172,6 +172,72 @@ assert(S.cbrInfo.includes("не изменены"));assert.equal(S.rates.EUR,"92
 fetch=async()=>response({usdt:"Infinity"});await fetchUsdt();assert.equal(S.rates.USD,"83.3533");
 navigator.onLine=false;fetch=offlineFetch;_mkCache=_usdtCache=_cbrCache=null;
 console.log("Курсы, номинал ЦБ, архив, запасной источник и запоздалый ответ проверены");
+
+// Ручная смета. Все суммы клиентские, открытие не переносит затраты.
+clean();S.carName="BMW X5";S.rates.USD="90";S.display="100000";curClick("USD");
+S.carInfo.vin="EXAMPLE55555";S.sellPrice="13500045";addToWH();car=S.warehouse[0];
+car.note="SECRET-NOTE";const originalLines=JSON.stringify(car.entries);const originalPrice=car.askPrice;
+openClientQuote(car.id);const active=S.clientQuote;
+assert.equal(active.mode,"detail");assert.equal(active.preview,null);assert(active.rows.every(r=>!r.amount&&!r.rate));
+handlers(rendered.app.innerHTML);
+const update=(i,amount,currency="RUB",rate="")=>{
+ updateOfferRow(i,"currency",currency);updateOfferRow(i,"amount",amount);if(rate)updateOfferRow(i,"rate",rate)
+};
+update(0,"11 700 000");update(1,"3000","USD");assert.equal(active.preview,null);
+updateOfferRow(1,"rate","93");update(2,"10 000","EUR","100");update(3,"500000");
+update(4,"12 000");addOfferRow();updateOfferRow(6,"label","Доставка до клиента");update(6,"9000");
+assert.equal(active.preview.price,13500000);
+let example=active.preview.offer;
+let publicPng=imgText(()=>drawOfferPNG(example));
+for(const part of ["11 700 000 ₽","Логистика","279 000 ₽","Таможенное оформление","1 000 000 ₽","Утилизационный сбор","Доставка до клиента","13 500 000 ₽"])assert(publicPng.includes(part),part);
+for(const part of ["100 000 $","9 000 000 ₽","Прибыль","Себестоимость","EXAMPLE55555","SECRET-NOTE","Прочие расходы","93,00","13 500 045"])assert(!publicPng.includes(part),part);
+active.fx=true;rClientQuotePv();assert(imgText(()=>drawOfferPNG(active.preview.offer)).includes("3 000 $ × 93,00"));
+assert.equal(offerLineKopecks(1.5,"89.99"),13499);
+sendClientQuote(car.id,"save");assert.equal(car.offers.length,1);assert.equal(active.archive,1);handlers(rendered.app.innerHTML);
+const firstSnapshot=JSON.stringify(car.offers[0]);assert.equal(car.offers[0].items.length,6);
+assert.equal(JSON.stringify(car.entries),originalLines);assert.equal(car.askPrice,originalPrice);
+copyClientOffer(1);updateOfferRow(1,"rate","95");assert.equal(active.preview.price,13506000);
+assert.equal(offerChanges(car.offers[0],active.preview.offer)[0].diff,600000);
+sendClientQuote(car.id,"save");assert.equal(car.offers.length,2);compareQuote(1);handlers(rendered.app.innerHTML);
+assert(rendered.app.innerHTML.includes('id="comparison-preview"'));
+const comparePng=imgText(()=>drawOfferComparison(car.offers[0],car.offers[1]));
+assert(comparePng.includes("+6 000 ₽")&&comparePng.includes("Логистика")&&!comparePng.includes("9 000 000 ₽"));
+copyClientOffer(2);updateOfferRow(1,"rate","93");updateOfferRow(0,"amount","11706000");
+assert.equal(active.preview.price,13506000);sendClientQuote(car.id,"save");
+assert.equal(car.offers.length,3);assert.equal(offerChanges(car.offers[1],car.offers[2]).length,2);
+copyClientOffer(3);sendClientQuote(car.id,"save");assert.equal(car.offers.length,3);
+copyClientOffer(3);removeOfferRow(6);assert.equal(active.preview.price,13497000);
+updateOfferRow(1,"rate","");assert.equal(active.preview,null);sendClientQuote(car.id,true);assert.equal(car.offers.length,3);
+updateOfferRow(1,"rate","89,99");updateOfferRow(1,"amount","1,50");assert.equal(active.preview.offer.items[1].rub,13499);
+updateOfferRow(1,"amount","139,500");assert.equal(active.preview,null);
+updateOfferRow(1,"amount","");assert(!active.preview.offer.items.find(r=>r.key==="logistics"));
+addOfferRow();updateOfferRow(6,"label","EXAMPLE55555");updateOfferRow(6,"amount","10");assert.equal(active.preview,null);
+updateOfferRow(6,"label","Сбор <страховка>");handlers(rendered.app.innerHTML);
+const remember=localStorage.setItem;localStorage.setItem=()=>{throw Error("disk")};
+sendClientQuote(car.id,"save");assert.equal(car.offers.length,3);assert.equal(active.archive,0);
+localStorage.setItem=remember;saveWH();touch(car);sendClientQuote(car.id,true);assert.equal(car.offers.length,3);
+closeClientQuote();confirmYes();car.name="Изменённая модель";car.rates.USD="120";
+for(let k=0;k<60;k++)addHist(car,"edited","проверка");
+saveWH();loadAll();car=S.warehouse[0];assert.equal(car.offers.length,3);
+assert.equal(JSON.stringify(car.offers[0]),firstSnapshot);assert.equal(car.offers[0].name,"BMW X5");
+openClientQuote(car.id,"detail",1);assert.equal(S.clientQuote.preview.price,13500000);
+assert(imgText(()=>drawOfferPNG(S.clientQuote.preview.offer)).includes("BMW X5"));
+sendClientQuote(car.id,true);assert.equal(car.offers.length,3);
+exportData();const copy=JSON.parse(await downloads.at(-1).text()).warehouse[0];
+assert.equal(JSON.stringify(normalizeCar(copy).offers[0]),firstSnapshot);
+const bad=structuredClone(copy);bad.offers[0].items[0].rub=1;assert.equal(normalizeCar(bad),null);
+const mixed=["RUB","USD","EUR"];
+for(let k=0;k<729;k++){
+ const fields=emptyEstimateRows();let sum=0;
+ for(let j=0;j<6;j++){
+  const index=Math.floor(k/3**j)%3;
+  const amount=101+j,rate=[10000,901234,1005678][index];
+  fields[j].amount=(amount/100).toFixed(2);fields[j].currency=mixed[index];fields[j].rate=String(rate/10000);
+  sum+=Math.floor((amount*rate+5000)/10000)
+ }
+ assert.equal(estimateValues(fields,"").cents,sum)
+}
+console.log("Сметы · 729 наборов валют, копейки, закрытые поля, сравнение версий, перезагрузка, архив и резервная копия проверены");
 
 // Тестовый транспорт. Нет сети, рабочих адресов, паролей или ключей.
 clean();S.rates.USD="90";S.display="100000";curClick("USD");S.sellPrice="15000000";addToWH();
@@ -239,7 +305,15 @@ S.warehouse=S.warehouse.filter(c=>c.id!==second.id);cloudDelete(second.id);await
 const c=S.warehouse.shift();cloudDelete(id);changed(135000,"2027-02-01T09:00:00.000Z");await tick();await sync();
 assert(CL.conflicts.has(id));assert.equal(remote.get(id).data.entries[0].amount,135000);
 resolveVersion(id,false);confirmYes();await sync();assert(CL.synced);assert.equal(S.warehouse.length,1);
-console.log("Сверка версий, удаление, сбои записи, потеря ответа и повторная отправка проверены");
+openClientQuote(id);updateOfferRow(0,"amount","16000000");sendClientQuote(id,"save");await tick();await sync();
+assert(CL.synced);assert.equal(remote.get(id).data.offers[0].cents,1600000000);
+assert.equal(asCard(remote.get(id)).offers[0].items[0].amount,"16000000");closeClientQuote();
+const noArchive=structuredClone(remote.get(id));delete noArchive.data.offers;
+noArchive.data.updatedAt=noArchive.updated_at="2029-01-01T10:00:00.010Z";remote.set(id,noArchive);
+await sync();assert(CL.conflicts.has(id));assert.equal(S.warehouse[0].offers.length,1);
+resolveVersion(id,false);assert(S.confirmAction.msg.includes("предложения"));hideConfirm();
+resolveVersion(id,true);confirmYes();await sync();assert.equal(remote.get(id).data.offers.length,1);
+console.log("Сверка версий, удаление, сбои записи, потеря ответа, смета и повторная отправка проверены");
 S.carName="Секретный черновик";saveDraft();cloudLogout();assert(S.confirmAction);confirmYes();
 assert(screenLocked());assert(!rendered.app.innerHTML.includes("Секретный черновик"));assert(!rendered.app.innerHTML.includes("Тестовый автомобиль"));
 assert(store.get("autoCalc_draft").includes("Секретный черновик"));

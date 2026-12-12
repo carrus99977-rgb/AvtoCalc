@@ -295,6 +295,12 @@ function syncError(err){
   if(err?.message==="store")return "Не удалось записать на устройство.";
   return "Нет подтверждения от сервера. Повторите синхронизацию."
 }
+// Старый клиент мог сохранить карточку, не зная об архиве смет.
+// При потере или расхождении версий оставляем выбор владельцу.
+function keepsOffers(before,after){
+  return !before?.offers?.length||before.offers.every((o,i)=>
+    JSON.stringify(o)===JSON.stringify(after?.offers?.[i]))
+}
 async function fullSync(){
   if(!CL.sb||!CL.user||screenLocked())return;
   if(_whBlockOverwrite){setStatus("Склад не прочитан. Синхронизация остановлена.");return}
@@ -323,6 +329,9 @@ async function fullSync(){
         rememberRow(id,row);
         CL.queue=CL.queue.filter(q=>opId(q)!==id);
         continue
+      }
+      if(!op&&card&&row&&!keepsOffers(card,remote)){
+        CL.conflicts.set(id,{row,card,op});continue
       }
       if(!op&&(!card||(base&&base.stamp===tsKey(card.updatedAt)&&row))){
         setLocal(id,remote);rememberRow(id,row);continue
@@ -373,13 +382,16 @@ function versionLabel(car){
   const states={stock:"склад",sold:"продано",estimate:"прикидка",transit:"в пути"};
   return car.name+" · "+states[car.status]+" · "+(priced(car)?fmt(carCost(car))+" ₽":"проверьте курсы")+
     (car.status==="sold"?" · продажа "+fmt(carSellRub(car))+" ₽":car.askPrice?" · цена "+fmt(Number(car.askPrice))+" ₽":"")+
+    (car.offers?.length?" · предложений "+car.offers.length+" · последнее "+offerMoney(car.offers.at(-1).cents):" · без предложений")+
     " · "+histDate(car.updatedAt)
 }
 function resolveVersion(id,useLocal){
   const conflict=CL.conflicts.get(id);
   if(!conflict||CL.syncing||screenLocked())return;
   const {row,card,op}=conflict;
-  showConfirm(useLocal?"Заменить версию в облаке локальной? Перед записью проверим версию ещё раз.":"Принять версию облака и отменить локальные изменения этой карточки?",()=>{
+  const remote=asCard(row);
+  const warning=(useLocal?keepsOffers(remote,card):keepsOffers(card,remote))?"":" В выбранной версии отсутствуют сохранённые предложения. При замене они будут потеряны.";
+  showConfirm((useLocal?"Заменить версию в облаке локальной? Перед записью проверим версию ещё раз.":"Принять версию облака и отменить локальные изменения этой карточки?")+warning,()=>{
     if(CL.syncing||CL.conflicts.get(id)!==conflict||screenLocked()||opFor(id)!==op)return;
     CL.localRev++;
     if(useLocal){

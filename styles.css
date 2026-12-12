@@ -608,3 +608,46 @@ background:var(--card);border:1px solid var(--br);border-radius:15px;margin-bott
   .bill-head h2{font-size:18px}.bill-head{font-size:12px}
 }
 @media (max-width:350px){.mast{flex-wrap:wrap}.mast nav{order:3;flex:0 0 100%;justify-content:space-around}.cat-btn{font-size:12px}.rate-preset small{font-size:10px}}
+
+/* Смета клиенту */
+#quote-form{max-width:560px;padding:16px}
+#quote-form .quote-preview{font-size:13px;margin:10px 0}
+#quote-form button:disabled{opacity:.48;cursor:default}
+.offer-archive,.offer-total,.offer-modes,.offer-label,.offer-money,.offer-rate,.offer-changes>div{
+  display:flex;align-items:center;gap:8px;justify-content:space-between}
+.offer-archive{width:100%;margin:12px 0 6px;background:var(--card2);text-align:left}
+.offer-archive span,.extra-offer,.offer-origin{color:var(--gold)}
+.offer-origin{font-size:13px;margin-bottom:8px}
+.offer-modes{padding:4px;gap:4px;background:var(--input);border-radius:12px;margin:12px 0}
+.offer-modes button{flex:1;background:transparent;border-color:transparent;color:var(--t3);padding:6px 4px;min-height:40px}
+.offer-modes button[aria-pressed=true]{background:var(--card2);color:var(--t0);border-color:var(--br2)}
+.quote-select{display:block;color:var(--t3);font-size:13px;margin:10px 0 14px}
+.quote-select select{background:var(--input);display:block;width:100%;margin-top:5px;font-weight:450;padding-inline:8px}
+.offer-line{display:grid;grid-template-columns:minmax(0,1fr) minmax(216px,1.35fr);gap:7px 12px;align-items:center;
+  padding:8px 0;border-bottom:1px solid var(--br)}
+.offer-line>label{font-size:14px;font-weight:500;line-height:1.3}
+.offer-line input,.offer-line select{font:500 16px var(--type);min-width:0;height:44px;background:var(--input);border:1px solid var(--br2);color:var(--t0);padding:6px 9px}
+.offer-line input{width:100%;text-align:right}
+.offer-money select{flex:0 0 80px;padding-inline:6px}
+.offer-label input{text-align:left}
+.offer-label button{font-size:20px;line-height:1;padding:0;width:38px;flex-shrink:0;color:var(--neg);background:transparent}
+.offer-rate{grid-column:1/-1;color:var(--t2);font-size:13px;flex-wrap:wrap;justify-content:flex-start}
+.offer-rate input{max-width:128px}.offer-rate span{font-weight:550;margin-left:auto}
+.extra-offer{background:transparent;width:100%;margin:10px 0 4px}
+.offer-total{flex-wrap:wrap;padding:16px 0;gap:4px 10px;color:var(--t1);border-bottom:1px solid var(--br)}
+.offer-total strong{font-size:24px;color:var(--t0);letter-spacing:-.04em;overflow-wrap:anywhere}
+.offer-message{font-size:14px;color:var(--t2);padding:12px 0}
+.offer-changes,#comparison-preview{margin:12px 0;padding:14px;border:1px solid var(--br);border-radius:12px;background:var(--input)}
+.offer-changes>div{align-items:flex-start;flex-wrap:wrap;margin:10px 0}
+.offer-changes small{display:block;font-size:12px;line-height:1.5;color:var(--t3)}
+#comparison-preview img{width:100%;display:block;border-radius:8px;margin:12px 0}
+#comparison-preview button{width:100%}.offer-send{margin:8px 0 12px}
+@media (max-width:540px){
+  #quote-form{padding:12px}.offer-line{grid-template-columns:1fr;padding:9px 0;gap:6px}
+  .offer-line>label{color:var(--t2);font-size:13px}
+  .offer-money select{flex-basis:85px}
+  .offer-rate input{max-width:112px}.offer-rate span{font-size:12px}
+  .offer-total strong{font-size:21px}
+  .offer-send button{font-size:13px;padding:8px 10px}
+  .offer-archive,.offer-modes button{font-size:13px}
+}

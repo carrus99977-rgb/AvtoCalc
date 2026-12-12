@@ -1,6 +1,5 @@
-// Оба документа сразу показываем в формате PNG. В клиентский макет передаём
-// только публичные характеристики автомобиля и одну итоговую сумму.
-function receiptCanvas(layout){
+// Разметка обоих документов. Для архивного предложения берём его дату.
+function receiptCanvas(layout,stamp=ds()){
   const w=460,pad=26,right=w-pad,width=w-pad*2;
   const cv=document.createElement("canvas"),cx=cv.getContext("2d");
   if(!cx)throw Error("canvas");
@@ -60,7 +59,7 @@ function receiptCanvas(layout){
   }
   const total=value=>{put(value,pad,30,true);gap(36)};
   layout({block,vehicle,pair,gap,rule,ink,muted,bronze,total});
-  rule();pair("AvtoCalc",ds(),13,muted);
+  rule();pair("AvtoCalc",stamp,13,muted);
   // Ограничиваем память при большом числе оплат. Неполное изображение не выдаём.
   const height=Math.ceil(y+10),scale=Math.min(2,8192/height);
   if(scale<1)throw Error("size");
@@ -131,19 +130,7 @@ function buildCarReceiptPNG(car){
     sale:rub>0?{...(matches?quote:{currency:"RUB"}),rub}:null})
 }
 function drawClientReceiptPNG(car){
-  const sold=car.status==="sold",rub=sold?carSellRub(car):money(car.askPrice);
-  if(!(roundPrice(rub)>0))throw Error("price");
-  const {vin,year,vol,trim,body,inter}=car.info||{};
-  // Убираем также дублирование известного VIN в названии или комплектации.
-  const token=normVin(vin);
-  const clean=value=>token.length>=6?String(value||"").replace(new RegExp(token,"gi"),"").trim():String(value||"");
-  const info={year:clean(year),vol:clean(vol),trim:clean(trim),body,inter};
-  return receiptCanvas(({block,vehicle,rule,gap,bronze,muted,total})=>{
-    block(sold?"СТОИМОСТЬ АВТОМОБИЛЯ":"ПРЕДЛОЖЕНИЕ",13,true,bronze);
-    gap(18);vehicle(clean(car.name),info);gap(10);rule();
-    block(sold?"Цена продажи":"Цена для вас",15,false,muted);
-    gap(2);total(fmt(rub)+" ₽");gap(4)
-  })
+  return drawOfferPNG(buildOffer(car,{mode:"short",price:car.askPrice,at:new Date().toISOString()}))
 }
 const receiptFailure="Не удалось сформировать изображение. Проверьте данные и повторите попытку.";
 function receiptHTML(id){

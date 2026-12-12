@@ -174,11 +174,7 @@ quoted:{icon:"📤",label:"Сформировано предложение"}};
 function addHist(car,e,d){if(!car)return;if(!Array.isArray(car.history))car.history=[];
 car.history.push({t:new Date().toISOString(),e:String(e),d:d?String(d).slice(0,120):""});
 if(car.history.length>50)car.history=car.history.slice(-50)}
-// Запись «сформировано предложение» с дедупом одинаковых подряд (защита от двойного тапа/повторной отправки той же цены).
-// true — событие добавлено (нужно сохранить), false — дубль последнего, пропущено.
-function pushQuoteHist(car,price){if(!car)return false;const d=fmt(price)+" ₽";
-const h=Array.isArray(car.history)?car.history:[];const last=h[h.length-1];
-if(last&&last.e==="quoted"&&last.d===d)return false;addHist(car,"quoted",d);return true}
+// Снимки предложений с суммами каждой строки живут в car.offers независимо от ленты событий.
 // список событий для показа (по возрастанию t); старым машинам синтезируем «создана» из даты
 function carHistory(car){
 const h=(Array.isArray(car.history)?car.history:[]).filter(x=>x&&x.t&&HIST_EV.includes(x.e)).slice();
@@ -293,12 +289,13 @@ const rates=safeRates(c.rates)||{EUR:numStr(c.eurRate),USD:numStr(c.usdRate)};
 // normalizeCar гоняется на каждом старте, легаси-машина (старые версии без валидации
 // курса) иначе молча исчезла бы. Себестоимость без курса = 0 ₽, но это видно по ⚠ в карточке.
 const sellRates=safeRates(c.sellRates);
+const offers=normalizeOffers(c.offers);if(!offers)return null;
 return{id:safeId(c.id)||uid(),
 name:(typeof c.name==="string"?c.name:String(c.name||"Без названия")).slice(0,200),
 // дату валидируем через Date: битую строку из импорта/облака не пропускаем (иначе daysBetween/сортировки → NaN)
 date:(()=>{const d=new Date(c.date);return isNaN(d)?new Date().toISOString():d.toISOString()})(),
 rates,eurRate:String(rates.EUR||""),usdRate:String(rates.USD||""),
-entries,status,quote:cleanQuote(c.quote),
+entries,status,offers,quote:cleanQuote(c.quote),
 // метка «в пути»: когда последний раз спрашивали «пришла?» (для еженедельного напоминания при открытии)
 transitCheckAt:(()=>{if(status!=="transit"||!c.transitCheckAt)return null;const d=new Date(c.transitCheckAt);return isNaN(d)?null:d.toISOString()})(),
 sellPrice:status==="sold"?numStr(c.sellPrice):"",
