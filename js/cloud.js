@@ -1,19 +1,41 @@
-// ===== CLOUD SYNC (Supabase) =====
-// synced=true ТОЛЬКО после полностью успешного fullSync (локальное == облако). Любая мутация/
-// импорт/ошибка сбрасывают его. На выходе по нему решаем, безопасно ли стирать локальные данные.
-let CL={url:"",key:"",sb:null,user:null,email:"",pass:"",queue:[],busy:false,syncing:false,pendingFullSync:false,loggingOut:false,ownerGate:false,localRev:0,synced:false,status:"",showSetup:false};
+// Состояние входа отделено от сохранённой сессии. До проверки владельца
+// приложение показывает только форму входа и не рисует локальные сделки.
+const CL={url:"",key:"",sb:null,user:null,email:"",verified:false,owner:"",epoch:0,
+  queue:[],bases:new Map(),conflicts:new Map(),localRev:0,synced:false,
+  syncing:false,pendingFullSync:false,showSetup:false,status:"",authBusy:false};
+const IDLE_MS=10*60*1000;
+let idleTimer,lastActivity=0;
 function loadCloud(){
-try{const c=localStorage.getItem("autoCalc_cloud");if(c){const cc=JSON.parse(c);CL.url=cc.url||"";CL.key=cc.key||""}}catch(e){}
-try{const q=localStorage.getItem("autoCalc_queue");if(q){const a=JSON.parse(q);
-// битые операции (старые версии/повреждённая запись) отбрасываем: кривая головная
-// операция вечно роняла бы flushQueue и намертво стопорила всю очередь
-CL.queue=(Array.isArray(a)?a:[]).filter(o=>o&&((o.t==="u"&&o.car&&o.car.id)||(o.t==="d"&&o.id)))}}catch(e){}}
-function saveCloudCfg(){try{localStorage.setItem("autoCalc_cloud",JSON.stringify({url:CL.url,key:CL.key}))}catch(e){}}
-function saveQueue(){try{localStorage.setItem("autoCalc_queue",JSON.stringify(CL.queue))}catch(e){}}
+  try{
+    CL.owner=localStorage.getItem("autoCalc_owner")||"";
+    const cfg=JSON.parse(localStorage.getItem("autoCalc_cloud")||"{}");
+    CL.url=cfg.url||"";CL.key=cfg.key||"";
+    const a=JSON.parse(localStorage.getItem("autoCalc_queue")||"[]");
+    if(!Array.isArray(a)||a.some(op=>!op||!safeId(opId(op))||!["d","u"].includes(op.t)))throw Error();
+    CL.queue=a;
+    const b=JSON.parse(localStorage.getItem("autoCalc_bases")||"{}");
+    if(CL.owner&&b.owner===CL.owner)CL.bases=new Map(b.rows);
+  }catch(_){CL.storageBlocked=true;CL.status="Не удалось прочитать настройки или очередь. Данные не перезаписаны."}
+}
+function saveQueue(){
+  if(CL.storageBlocked)return false;
+  try{
+    localStorage.setItem("autoCalc_queue",JSON.stringify(CL.queue));
+    localStorage.setItem("autoCalc_bases",JSON.stringify({owner:CL.owner,rows:[...CL.bases]}));
+    return storageState("очередь синхронизации",true);
+  }catch(_){return storageState("очередь синхронизации",false)}
+}
+function publicConfig(url,key){
+  const host=/^https:\/\/([a-z0-9-]+)\.supabase\.co$/.exec(url);
+  if(!host)return false;
+  if(/^sb_publishable_[a-zA-Z0-9_-]{16,}$/.test(key))return true;
+  try{
+    const parts=key.split(".");
+    const info=JSON.parse(atob(parts[1].replace(/-/g,"+").replace(/_/g,"/")));
+    return parts.length===3&&info.role==="anon"&&(!info.ref||info.ref===host[1]);
+  }catch(_){return false}
+}
 loadCloud();
-// Публичный репозиторий: НЕ зашиваем свой Supabase-проект как дефолт (иначе чужие форки/юзеры
-// по умолчанию цепляются к твоей базе — квота/абуз, а изоляция держится лишь на RLS).
-// Каждый вводит свой url + publishable-ключ в форме «Облако» (см. SUPABASE_SETUP.md).
 const SB_URL_DEFAULT="";
 const SB_KEY_DEFAULT="";
 if(!CL.url)CL.url=SB_URL_DEFAULT;
@@ -33,23 +55,90 @@ s.src=SB_LIB_URL;s.integrity=SB_LIB_SRI;s.crossOrigin="anonymous";
 s.onload=cb;s.onerror=()=>{setStatus("нет интернета");};
 document.head.appendChild(s)}
 
+function screenLocked(){
+  return !!(CL.storageBlocked||((CL.url||CL.key||CL.owner)&&(!CL.verified||!CL.user||CL.owner!==CL.user.id)));
+}
+function setStatus(t){
+  CL.status=t;
+  for(const id of ["cloud-status","sync-head"]){
+    const el=document.getElementById(id);if(el)el.textContent=t;
+  }
+}
+function activity(){
+  if(!CL.user||screenLocked())return;
+  const now=Date.now();
+  if(lastActivity&&now-lastActivity>=IDLE_MS){lockScreen();return}
+  lastActivity=now;
+  clearTimeout(idleTimer);
+  idleTimer=setTimeout(()=>lockScreen(),IDLE_MS);
+  try{localStorage.setItem("autoCalc_active",String(now))}catch(_){}
+}
+function lockScreen(message="Заблокировано. Войдите для продолжения.",persist=true){
+  if(!CL.url&&!CL.owner)return;
+  CL.epoch++;CL.user=null;CL.verified=false;CL.email="";CL.synced=false;
+  lastActivity=0;clearTimeout(idleTimer);
+  S.confirmAction=null;S.toast=null;S.receiptImage=null;S.carReceipts={};S.showReceipt=false;
+  if(persist)try{localStorage.removeItem("autoCalc_active")}catch(_){}
+  CL.status=message;render();
+}
+function hasDraft(){
+  return !!(S.carName||S.entries.length||S.sellPrice||S.targetMarkup||S.display!=="0"||
+    Object.values(S.carInfo||{}).some(Boolean)||S.editingCarId||S.sellingCarId);
+}
+async function verifyOwner(sb,epoch,explicit){
+  if(sb!==CL.sb||epoch!==CL.epoch)return;
+  try{
+    const {data,error}=await sb.auth.getUser();
+    if(sb!==CL.sb||epoch!==CL.epoch)return;
+    const user=data?.user;
+    if(error||!user?.id){lockScreen("Сессия не подтверждена. Войдите снова.");return}
+    const owner=localStorage.getItem("autoCalc_owner");
+    if((owner&&owner!==user.id)||CL.queue.some(op=>op.owner&&op.owner!==user.id)){
+      lockScreen("Здесь есть данные другого владельца. Войдите под его учётной записью или откройте отдельный профиль браузера.");return
+    }
+    if(!owner&&(S.warehouse.length||hasDraft()||CL.queue.length)){
+      if(!explicit){lockScreen("Войдите для привязки локальных данных.");return}
+      if(!window.confirm("Привязать локальные данные к "+(user.email||"этому аккаунту")+" и синхронизировать склад?")){
+        lockScreen("Привязка отменена. Данные сохранены на устройстве.");return
+      }
+    }
+    localStorage.setItem("autoCalc_owner",user.id);
+    CL.owner=user.id;CL.user=user;CL.verified=true;CL.epoch++;CL.email="";
+    setStatus("Вход подтверждён");activity();render();fullSync();
+  }catch(_){if(epoch===CL.epoch)lockScreen("Не удалось проверить вход. Проверьте сеть и доступ к памяти устройства.")}
+}
 function initCloud(){
-if(!CL.url||!CL.key)return;
-loadSbLib(()=>{
-try{CL.sb=window.supabase.createClient(CL.url,CL.key);
-CL.sb.auth.getSession().then(({data})=>{
-if(data&&data.session){CL.user=data.session.user;setStatus("вход выполнен");afterAuth()}
-else{setStatus("нужен вход");renderCloudBox()}});
-}catch(e){setStatus("ошибка настроек")}})}
-
-function setStatus(t){CL.status=t;const el=document.getElementById("cloud-status");if(el)el.textContent=t}
-
+  if(CL.storageBlocked||!CL.url||!CL.key)return;
+  CL.url=CL.url.replace(/\/+$/,"");
+  if(!publicConfig(CL.url,CL.key)){
+    CL.showSetup=true;setStatus("Проверьте адрес проекта и публичный ключ.");return
+  }
+  loadSbLib(()=>{
+    try{
+      const sb=CL.sb=window.supabase.createClient(CL.url,CL.key);
+      sb.auth.onAuthStateChange((event,session)=>{
+        if(sb!==CL.sb)return;
+        if(event==="SIGNED_OUT"||(CL.user&&session?.user&&session.user.id!==CL.owner)){
+          lockScreen("Сессия завершена. Войдите снова.");
+        }
+      });
+      const elapsed=Date.now()-Number(localStorage.getItem("autoCalc_active")||0);
+      if(elapsed>=0&&elapsed<IDLE_MS&&CL.owner){
+        setStatus("Проверяем вход…");verifyOwner(sb,CL.epoch,false);
+      }else setStatus("Войдите, чтобы открыть склад");
+    }catch(_){setStatus("Проверьте настройки проекта")}
+  })
+}
 function cloudSaveCfg(){
-const u=document.getElementById("cl-url"),k=document.getElementById("cl-key");
-if(!u||!k||!u.value.trim()||!k.value.trim()){alert("Заполни оба поля");return}
-CL.url=u.value.trim();CL.key=k.value.trim();saveCloudCfg();CL.showSetup=false;initCloud();render()}
-
-// Перевод технических ошибок Supabase в понятный текст
+  const url=document.getElementById("cl-url").value.trim().replace(/\/+$/,"");
+  const key=document.getElementById("cl-key").value.trim();
+  if(!publicConfig(url,key)){alert("Укажите HTTPS-адрес проекта Supabase и публичный ключ anon или publishable.");return}
+  if(CL.owner&&CL.url&&CL.url!==url){alert("Проект уже привязан. Войдите в исходный проект.");return}
+  try{localStorage.setItem("autoCalc_cloud",JSON.stringify({url,key}))}
+  catch(_){alert("Не удалось записать настройки. Проверьте память устройства.");return}
+  CL.url=url;CL.key=key;CL.showSetup=false;CL.epoch++;CL.verified=false;CL.user=null;
+  initCloud();render()
+}
 function humanAuthError(m){m=String(m||"");
 if(/load failed|failed to fetch|network|timeout|fetch/i.test(m))
 return "нет связи с облаком. Проверь интернет (попробуй сменить Wi-Fi/LTE, выключить VPN) и нажми ещё раз — сервер мог «спать» и уже проснулся";
@@ -60,21 +149,23 @@ if(/at least 6 characters/i.test(m))return "пароль минимум 6 сим
 if(/rate limit|too many/i.test(m))return "слишком много попыток — подожди минуту";
 return m||"проверь данные"}
 
-function cloudLogin(reg){
-const e=document.getElementById("cl-email"),p=document.getElementById("cl-pass");
-if(!e||!p||!e.value.trim()||!p.value){alert("Введи почту и пароль");return}
-if(p.value.length<6){alert("Пароль минимум 6 символов");return}
-if(!CL.sb){alert("Сначала сохрани настройки облака");return}
-setStatus(reg?"регистрация...":"вход...");
-const cred={email:e.value.trim(),password:p.value};
-const fn=reg?CL.sb.auth.signUp(cred):CL.sb.auth.signInWithPassword(cred);
-fn.then(({data,error})=>{
-if(error){setStatus("ошибка входа");alert("Ошибка: "+humanAuthError(error.message));return}
-if(reg&&data&&data.user&&!data.session){setStatus("проверь почту");alert("Письмо отправлено — подтверди почту и нажми Войти");return}
-CL.user=(data&&data.user)||null;setStatus("вход выполнен");afterAuth();render()})
-.catch(err=>{setStatus("нет связи");alert("Ошибка: "+humanAuthError(err&&err.message))})}
-
-// Диагностика: доходят ли запросы до облака с ЭТОГО устройства
+async function cloudLogin(reg){
+  const e=document.getElementById("cl-email"),p=document.getElementById("cl-pass");
+  if(!e?.value.trim()||!p?.value){alert("Введите почту и пароль");return}
+  if(!CL.sb){setStatus("Не удалось подключиться. Проверьте сеть и перезагрузите страницу.");return}
+  if(CL.authBusy)return;
+  const sb=CL.sb,epoch=++CL.epoch;
+  CL.authBusy=true;setStatus("Проверяем вход…");
+  try{
+    const cred={email:e.value.trim(),password:p.value};p.value="";
+    const {data,error}=await (reg?sb.auth.signUp(cred):sb.auth.signInWithPassword(cred));
+    if(epoch!==CL.epoch)return;
+    if(error)throw error;
+    if(!data?.session){setStatus("Подтвердите почту и войдите");return}
+    await verifyOwner(sb,epoch,true);
+  }catch(err){if(epoch===CL.epoch)setStatus(humanAuthError(err?.message))}
+  finally{CL.authBusy=false}
+}
 async function diagCloud(){
 setStatus("проверка связи...");
 const t0=Date.now();
@@ -91,169 +182,212 @@ alert("❌ Запрос до облака не дошёл"+(ms>14000?" (ждал
 // Выход: СНАЧАЛА сливаем накопленную очередь в облако текущего аккаунта (пока ещё авторизованы),
 // иначе afterAuth при входе другого аккаунта сотрёт несинхронизированные правки → потеря данных.
 function cloudLogout(){
-if(CL.loggingOut)return; // защита от повторного тапа ВЫЙТИ, пока идёт синхронизация
-// Выход стирает локальные данные с устройства (на общем устройстве чужой склад виден быть не должен),
-// НО только если они подтверждённо в облаке (CL.synced). Иначе — досинхронизируем (онлайн) или
-// спрашиваем подтверждение: «очередь пуста» НЕ доказывает, что всё в облаке (импорт/push минуют очередь).
-const out=(wipe)=>{CL.loggingOut=false;if(wipe)clearLocalData();if(CL.sb)CL.sb.auth.signOut();CL.user=null;setStatus("вышел");render()};
-const askWipe=()=>{CL.loggingOut=false;showConfirm("Есть несинхронизированные данные — при выходе они пропадут с этого устройства. Выйти и стереть? «Отмена» — остаться (можно сперва синхронизировать).",()=>out(true))};
-if(CL.synced){out(true);return}                       // всё в облаке → стираем безопасно
-if(CL.user&&navigator.onLine){                         // не синхронизировано, но онлайн → синкаем и решаем по факту
-CL.loggingOut=true;setStatus("синхронизация перед выходом...");
-fullSync().then(()=>{CL.loggingOut=false;CL.synced?out(true):askWipe()});return}
-askWipe()}                                              // офлайн / не удалось синхронизировать → спрашиваем
-// Привязка локальных данных к аккаунту-владельцу. На общем устройстве вход под ДРУГИМ
-// аккаунтом не должен сливать чужой локальный склад/очередь в новый аккаунт (утечка):
-// при смене владельца чистим локальные данные и тянем заново из облака нового аккаунта.
-// полностью стереть локальные данные с устройства (склад, очередь, чеки, черновик калькулятора).
-// используется при смене аккаунта и при выходе — чтобы на общем устройстве не светить чужой склад.
-function clearLocalData(){
-S.warehouse=[];CL.queue=[];S.carReceipts={};
-S.carName="";S.entries=[];S.display="0";S.curCat=0;S.sellPrice="";S.targetMarkup="";S.sellCurrency="RUB";
-S.carInfo=normCarInfo(null);
-S.rates={...DEFAULT_RATES};S.activeCur=[...DEFAULT_ACTIVE];
-S.rateApply=null;S.listBuilder=null;S.clientQuote=null;S.expandedCar=null; // не тащим открытые панели чужого аккаунта
-try{localStorage.removeItem("autoCalc_queue");localStorage.removeItem("autoCalc_draft");localStorage.removeItem("autoCalc_wh_corrupt")}catch(e){}
-saveWH()}
-function afterAuth(){
-const uid=CL.user&&CL.user.id;
-if(!uid){fullSync();return}
-let owner="";try{owner=localStorage.getItem("autoCalc_owner")||""}catch(e){}
-if(owner&&owner!==uid&&(S.warehouse.length||CL.queue.length)){
-// На устройстве живые данные ДРУГОГО аккаунта: молча стирать нельзя (внезапная потеря,
-// напр. свежего офлайн-импорта), сливать в новый аккаунт тоже нельзя (утечка чужого
-// склада) — спрашиваем. Пока вопрос открыт, ownerGate глушит flushQueue/fullSync,
-// иначе фоновый синк (реконнект и т.п.) успел бы отправить чужую очередь в новый аккаунт.
-CL.ownerGate=true;
-showConfirm("На этом устройстве — данные другого аккаунта. Войти и стереть их с устройства? (в облаке прежнего аккаунта они остаются, если синхронизировались)",
-()=>{CL.ownerGate=false;clearLocalData();
-try{localStorage.setItem("autoCalc_owner",uid)}catch(e){}
-setStatus("новый аккаунт — загрузка из облака");fullSync();render()},
-()=>{CL.ownerGate=false;if(CL.sb)CL.sb.auth.signOut();CL.user=null;
-setStatus("вход отменён — данные не тронуты");render()});
-return}
-if(owner&&owner!==uid){
-clearLocalData(); // другой аккаунт без локальных данных — просто тянем его облако
-setStatus("новый аккаунт — загрузка из облака");
+  if(screenLocked())return;
+  if(CL.queue.length||CL.syncing||!CL.synced||storageErrors.size||hasDraft()){
+    showConfirm("Есть черновик, открытая правка или неподтверждённые изменения. Заблокировать экран с сохранением данных на этом устройстве?",()=>lockScreen(),null,{yes:"ЗАБЛОКИРОВАТЬ"});
+    return
+  }
+  showConfirm("Выйти и убрать подтверждённую копию склада с устройства? В облаке она останется.",async()=>{
+    if(CL.queue.length||!CL.synced||CL.syncing||hasDraft()||storageErrors.size)return;
+    lockScreen("Выходим…");
+    try{
+      const {error}=await CL.sb.auth.signOut({scope:"local"});
+      if(error)throw error;
+      for(const key of ["wh","draft","queue","bases","owner"])localStorage.removeItem("autoCalc_"+key);
+      window.location.reload();
+    }catch(_){setStatus("Выход не подтверждён. Экран заблокирован.")}
+  });
 }
-try{localStorage.setItem("autoCalc_owner",uid)}catch(e){}
-fullSync()}
-function cloudReset(){showConfirm("Удалить настройки облака с этого устройства? (данные в облаке останутся)",()=>{
-CL.url=SB_URL_DEFAULT;CL.key=SB_KEY_DEFAULT;CL.user=null;CL.sb=null;saveCloudCfg();initCloud();render()})}
 
-// touch — отметить машину как изменённую сейчас (метка свежести для слияния).
-// Зовётся при пользовательской правке; синк-отправка (pushCar) метку НЕ двигает.
-function touch(car){if(car)car.updatedAt=new Date().toISOString()}
-// канон. метки времени для сравнения свежести (сырое облако может быть с офсетом, не Z)
-function tsKey(s){if(typeof s!=="string"||!s)return"";const d=new Date(s);return isNaN(d)?"":d.toISOString()}
-
-// localRev++ на каждой локальной мутации (upsert/delete) — fullSync ловит по нему изменения,
-// случившиеся во время сетевого select, и не сливается против устаревшего снимка облака
-function qOp(op){if(!CL.url)return;CL.localRev++;CL.synced=false;
-// Компактация: в облаке важна только ПОСЛЕДНЯЯ операция по машине (и upsert, и надгробие
-// целиком перезаписывают строку), поэтому прежние операции того же id выкидываем.
-// Без этого у пользователя, ни разу не входившего в облако, очередь росла бы бесконечно
-// (полная копия машины на каждую правку) и добивала квоту localStorage, после чего
-// setItem молча падает и перестаёт сохраняться уже сам склад.
-const id=op.t==="u"?String(op.car.id):String(op.id);
-const from=CL.busy?1:0; // головную не трогаем: flushQueue сейчас отправляет её и снимет своим shift()
-for(let i=CL.queue.length-1;i>=from;i--){const q=CL.queue[i];
-if((q.t==="u"?String(q.car&&q.car.id):String(q.id))===id)CL.queue.splice(i,1)}
-CL.queue.push(op);saveQueue();flushQueue()}
+// При записи сравниваем ровно ту версию, которую клиент видел при чтении.
+// Очередь старых клиентов без известной версии не получает права на замену.
+function tsKey(s){return s&&isFinite(Date.parse(s))?new Date(s).toISOString():""}
+function nextTime(previous){return new Date(Math.max(Date.now(),(Date.parse(previous)||0)+1)).toISOString()}
+function touch(car){if(car)car.updatedAt=nextTime(car.updatedAt)}
+function opId(op){return op?.t==="u"?op.car?.id:op?.id}
+function opFor(id){return CL.queue.find(op=>opId(op)===id)}
+function qOp(op){
+  if(!CL.url||screenLocked())return;
+  const id=opId(op),old=opFor(id);
+  op.base=old?old.base:CL.bases.get(id)?.rev;
+  op.owner=CL.owner;
+  CL.localRev++;CL.synced=false;
+  CL.queue=CL.queue.filter(q=>opId(q)!==id);
+  CL.queue.push(op);CL.conflicts.delete(id);
+  saveQueue();setStatus(navigator.onLine?"Ожидает подтверждения":"Нет сети · изменения в очереди");
+  if(CL.syncing)CL.pendingFullSync=true;
+  else if(!CL.scheduled){
+    CL.scheduled=true;queueMicrotask(()=>{CL.scheduled=false;fullSync()})
+  }
+}
 function cloudUpsert(car){qOp({t:"u",car:JSON.parse(JSON.stringify(car))})}
-// удаление — мягкое: фиксируем момент, в облако пойдёт надгробие (не delete)
 function cloudDelete(id){qOp({t:"d",id,ts:new Date().toISOString()})}
-
-// upsert машины в облако с ЕЁ меткой времени, без перебивки (для слияния).
-// пустой updatedAt проштамповываем, иначе в облаке метка в data разойдётся с колонкой
-// и машина будет вечно проигрывать сравнения свежести (cloudTs="")
-function pushCar(car){if(!car.updatedAt)car.updatedAt=new Date().toISOString();
-return CL.sb.from("cars").upsert({id:car.id,data:car,updated_at:car.updatedAt})}
-// upsert надгробия: строка остаётся в облаке, помечена удалённой
-function pushTomb(id,ts){const t=ts||new Date().toISOString();
-return CL.sb.from("cars").upsert({id,data:{id,deletedAt:t,updatedAt:t},updated_at:t})}
-
-async function flushQueue(){
-if(CL.busy||CL.ownerGate||!CL.sb||!CL.user||!navigator.onLine||!CL.queue.length)return;
-const acting=CL.user.id; // от чьего имени отправляем (общий клиент CL.sb может перелогиниться)
-CL.busy=true;setStatus("синхронизация...");
-try{
-while(CL.queue.length){
-if(!CL.user||CL.user.id!==acting)break; // вход под другим аккаунтом во время отправки — стоп, не сливаем чужое
-const op=CL.queue[0];
-if(op.t==="u"){const{error}=await pushCar(op.car);if(error)throw error}
-else if(op.t==="d"){const{error}=await pushTomb(op.id,op.ts);if(error)throw error}
-CL.queue.shift();saveQueue()}
-setStatus("синхронизировано ✓")}
-catch(e){setStatus("ошибка сети — повторю позже")}
-CL.busy=false;
-// если во время flush кто-то запросил полное слияние — выполняем его теперь (очередь опустела)
-if(CL.pendingFullSync&&!CL.queue.length&&CL.sb&&CL.user&&navigator.onLine){CL.pendingFullSync=false;fullSync()}}
-
+function asCard(row){
+  if(!row||row.data.deletedAt)return null;
+  const car=normalizeCar(row.data);
+  if(!car||car.entries.length!==row.data.entries.length)throw Error("bad-row");
+  return car
+}
+function equivalent(a,b){
+  if(!a||!b)return !a&&!b;
+  return JSON.stringify(normalizeCar(a))===JSON.stringify(normalizeCar(b))
+}
+function rememberRow(id,row){
+  if(row)CL.bases.set(id,{rev:row.updated_at,stamp:tsKey(row.data.updatedAt||row.data.deletedAt||row.data.date)});
+  else CL.bases.delete(id);
+}
+function setLocal(id,car){
+  const i=S.warehouse.findIndex(c=>c.id===id);
+  if(i>=0){if(car)S.warehouse[i]=car;else S.warehouse.splice(i,1)}
+  else if(car)S.warehouse.push(car);
+  delete S.carReceipts[id]
+}
+async function readRows(sb,owner){
+  const {data,error,count}=await sb.from("cars").select("id,data,updated_at",{count:"exact"}).eq("user_id",owner);
+  if(error)throw error;
+  if(!Array.isArray(data)||count!==data.length)throw Error("partial");
+  const rows=new Map();
+  for(const row of data){
+    if(!row?.data||!safeId(row.id)||row.id!==row.data.id||!tsKey(row.updated_at)||rows.has(row.id))throw Error("bad-row");
+    asCard(row);rows.set(row.id,row)
+  }
+  return rows
+}
+async function writeRow(sb,owner,op){
+  const id=opId(op),stamp=nextTime(op.base);
+  const updated_at=stamp.replace("Z",String(Math.floor(Math.random()*1000)).padStart(3,"0")+"Z");
+  const data=op.t==="u"?op.car:{id,deletedAt:op.ts,updatedAt:op.ts};
+  const table=sb.from("cars");
+  const write=op.base?
+    table.update({data,updated_at}).eq("user_id",owner).eq("id",id).eq("updated_at",op.base):
+    table.insert({id,user_id:owner,data,updated_at});
+  const result=await write.select("id,updated_at,data");
+  if(result.error)throw result.error;
+  const row=result.data?.[0];
+  if(result.data?.length!==1||!row||row.id!==id||!tsKey(row.updated_at)||!row.data||
+    row.data.id!==id||!!row.data.deletedAt!==(op.t==="d")||!equivalent(asCard(row),op.car))throw Error("changed");
+  return row
+}
+function syncError(err){
+  if(err?.code==="23505"||err?.message==="changed")return "Версия изменилась во время записи. Повторите сверку.";
+  if(err?.code==="42501"||err?.status===403)return "Нет прав на запись. Проверьте владельца и доступ.";
+  if(err?.message==="partial")return "Получена только часть склада. Запись остановлена.";
+  if(err?.message==="bad-row")return "Повреждённая карточка. Запись остановлена.";
+  if(err?.message==="store")return "Не удалось записать на устройство.";
+  return "Нет подтверждения от сервера. Повторите синхронизацию."
+}
 async function fullSync(){
-if(CL.syncing||CL.ownerGate||!CL.sb||!CL.user||!navigator.onLine)return; // второе слияние поверх идущего не запускаем; ownerGate — открыт вопрос о смене владельца
-const acting=CL.user.id; // аккаунт, от чьего имени синхронизируемся — стережёмся перелогина в процессе
-CL.syncing=true;
-setStatus("синхронизация...");
-try{
-// 1) отправляем накопленные локальные операции
-await flushQueue();
-// очередь не опустела (busy/flush в полёте) — НЕ сливаемся против устаревшего снимка облака:
-// иначе только что удалённая машина, чьё надгробие ещё в очереди, вернулась бы живой (воскрешение)
-if(CL.queue.length){if(CL.busy)CL.pendingFullSync=true;return} // flush в полёте — дослиться после него
-// вход под другим аккаунтом во время отправки — не сливаем локальные данные предыдущего владельца
-if(!CL.user||CL.user.id!==acting)return;
-const rev0=CL.localRev; // ревизия локальных мутаций ДО сетевого ожидания
-// 2) забираем облако (включая надгробия — у них есть data.deletedAt)
-const{data,error}=await CL.sb.from("cars").select("id,data");
-if(error)throw error;
-if(!CL.user||CL.user.id!==acting)return; // вход под другим аккаунтом во время select
-// во время select появилась локальная правка/удаление → снимок облака устарел: НЕ сливаемся
-// (иначе только что удалённая машина воскреснет из живой облачной записи), откладываем синк
-if(CL.localRev!==rev0||CL.queue.length){CL.pendingFullSync=true;return}
-const cloudMap=new Map();
-(data||[]).forEach(r=>{const d=r&&r.data;if(d&&d.id)cloudMap.set(String(d.id),d)});
-const localMap=new Map();
-S.warehouse.forEach(c=>localMap.set(String(c.id),c));
-const ids=new Set([...cloudMap.keys(),...localMap.keys()]);
-// 3) слияние по свежести: новее побеждает; надгробие убирает машину
-const result=[],pushes=[];
-ids.forEach(id=>{
-const cd=cloudMap.get(id),lc=localMap.get(id);
-const cloudTomb=!!(cd&&cd.deletedAt);
-const cloudTs=tsKey(cd?(cd.updatedAt||cd.deletedAt||""):"");
-const localTs=tsKey(lc?(lc.updatedAt||""):"");
-if(cd&&lc){
-if(cloudTomb&&cloudTs>=localTs)return;          // удалено в облаке не раньше локальной правки → убрать локально
-if(localTs>cloudTs){result.push(lc);pushes.push(lc);return} // локальная новее → оставить и отправить
-if(cloudTomb)return;                            // облачное надгробие новее → убрать локально
-const n=normalizeCar(cd);result.push(n||lc);    // облачная новее → принять (битую — оставить локальную)
-}else if(cd){
-if(!cloudTomb){const n=normalizeCar(cd);if(n)result.push(n)} // только в облаке (не надгробие) → принять
-}else if(lc){
-result.push(lc);pushes.push(lc);                // только локально → отправить
-}});
-// применяем слияние СРАЗУ (синхронно, до сетевых push) — иначе удаление во время push-цикла
-// затрётся снимком result (та же гонка-воскрешение, что и при select)
-S.warehouse=result.sort((a,b)=>(b.date||"").localeCompare(a.date||""));
-saveWH();markBackup();render();
-// 4) отправляем «локально-новее» и «только-локально» в облако
-for(const car of pushes){if(!CL.user||CL.user.id!==acting)return; const{error:e2}=await pushCar(car);if(e2)throw e2}
-// мутация во время отправки → состояние снова грязное, дослиёмся; иначе локальное == облако
-if(CL.localRev!==rev0||CL.queue.length){CL.pendingFullSync=true}
-else{CL.synced=true}
-setStatus("синхронизировано ✓")}
-catch(e){CL.synced=false;setStatus("ошибка синхронизации")}
-finally{CL.syncing=false;
-// сменился аккаунт во время синка → чистый синк для нового владельца;
-// либо был отложен (устаревший снимок / занятый flush) и очередь уже пуста → дослиться
-if(CL.user&&CL.user.id!==acting)fullSync();
-else if(CL.pendingFullSync&&!CL.queue.length&&CL.sb&&CL.user&&navigator.onLine){CL.pendingFullSync=false;fullSync()}}}
-
-// на реконнекте — полное слияние (flush очереди + merge по свежести), а не только flush:
-// иначе импортированные офлайн машины (они не в очереди, а в складе) не уедут в облако
-window.addEventListener("online",()=>{fullSync()});
-
+  if(!CL.sb||!CL.user||screenLocked()||_whBlockOverwrite)return;
+  if(!navigator.onLine){setStatus("Нет сети · данные на устройстве");return}
+  if(CL.syncing){CL.pendingFullSync=true;return}
+  CL.syncing=true;CL.synced=false;CL.pendingFullSync=false;
+  const sb=CL.sb,owner=CL.user.id,epoch=CL.epoch,rev=CL.localRev;
+  const active=()=>CL.sb===sb&&CL.epoch===epoch&&CL.user?.id===owner&&!screenLocked();
+  setStatus("Сверяем склад…");
+  try{
+    const rows=await readRows(sb,owner);
+    if(!active()||rev!==CL.localRev)return;
+    const local=new Map(S.warehouse.map(c=>[c.id,c]));
+    const all=new Set([...local.keys(),...rows.keys(),...CL.queue.map(opId)]);
+    const writes=[];
+    CL.conflicts.clear();
+    for(const id of all){
+      const row=rows.get(id),remote=asCard(row),card=local.get(id),base=CL.bases.get(id);
+      let op=opFor(id);
+      if(op?.owner&&op.owner!==owner)throw Error("bad-row");
+      // Сбой между сохранением карточки и записью очереди. Ничего не отправляем вслепую.
+      if(op&&(!equivalent(card,op.car)||(op.t==="d"&&card))){
+        CL.conflicts.set(id,{row,card,op});continue
+      }
+      if(equivalent(remote,card)){
+        rememberRow(id,row);
+        CL.queue=CL.queue.filter(q=>opId(q)!==id);
+        continue
+      }
+      if(!op&&(!card||(base&&base.stamp===tsKey(card.updatedAt)&&row))){
+        setLocal(id,remote);rememberRow(id,row);continue
+      }
+      if(!op){
+        op={t:"u",owner,car:JSON.parse(JSON.stringify(card)),base:base?.rev};
+        CL.queue.push(op)
+      }
+      if((op.base||null)!==(row?.updated_at||null)){
+        CL.conflicts.set(id,{row,card,op});continue
+      }
+      writes.push(op)
+    }
+    S.warehouse.sort((a,b)=>b.date.localeCompare(a.date));
+    if(!saveWH()||!saveQueue())throw Error("store");
+    for(const op of writes){
+      if(!active()||rev!==CL.localRev)return;
+      const id=opId(op),confirmed=await writeRow(sb,owner,op);
+      if(!active())return;
+      rememberRow(id,confirmed);
+      const current=opFor(id);
+      if(current===op)CL.queue=CL.queue.filter(q=>q!==op);
+      else if(current)current.base=confirmed.updated_at;
+      if(!saveQueue())throw Error("store");
+      if(rev!==CL.localRev)return
+    }
+    CL.synced=!CL.queue.length&&!CL.conflicts.size&&!storageErrors.size;
+    setStatus(CL.conflicts.size?"Требуется выбор версии · "+CL.conflicts.size:
+      CL.synced?"Синхронизировано ✓":"Есть неподтверждённые изменения");
+  }catch(err){
+    if(active()){
+      if(err?.status===401||err?.code==="PGRST301")lockScreen("Войдите снова");
+      else setStatus(syncError(err))
+    }
+  }finally{
+    CL.syncing=false;
+    if(active()){
+      // Не сбрасывать фокус во время набора.
+      if(!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)||CL.conflicts.size)render();
+      else document.activeElement.addEventListener("blur",()=>setTimeout(()=>{if(!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName))render()},100),{once:true});
+    }
+    if(CL.pendingFullSync)fullSync();
+  }
+}
+function versionLabel(car){
+  if(!car)return "удалено или отсутствует";
+  const states={stock:"склад",sold:"продано",estimate:"прикидка",transit:"в пути"};
+  return car.name+" · "+states[car.status]+" · "+(priced(car)?fmt(carCost(car))+" ₽":"проверьте курсы")+
+    (car.status==="sold"?" · продажа "+fmt(carSellRub(car))+" ₽":car.askPrice?" · цена "+fmt(Number(car.askPrice))+" ₽":"")+
+    " · "+histDate(car.updatedAt)
+}
+function resolveVersion(id,useLocal){
+  const conflict=CL.conflicts.get(id);
+  if(!conflict||CL.syncing||screenLocked())return;
+  const {row,card,op}=conflict;
+  showConfirm(useLocal?"Заменить версию в облаке локальной? Перед записью проверим версию ещё раз.":"Принять версию облака и отменить локальные изменения этой карточки?",()=>{
+    if(CL.syncing||CL.conflicts.get(id)!==conflict||screenLocked()||opFor(id)!==op)return;
+    CL.localRev++;
+    if(useLocal){
+      const retry=card?{t:"u",car:JSON.parse(JSON.stringify(card))}:{t:"d",id,ts:new Date().toISOString()};
+      retry.owner=CL.owner;retry.base=row?.updated_at;
+      CL.queue=CL.queue.filter(q=>opId(q)!==id);CL.queue.push(retry);
+    }else{
+      setLocal(id,asCard(row));
+      if(!saveWH()){setLocal(id,card);return}
+      rememberRow(id,row);CL.queue=CL.queue.filter(q=>opId(q)!==id);
+    }
+    CL.conflicts.delete(id);saveQueue();render();fullSync()
+  })
+}
+function conflictHTML(){
+  return [...CL.conflicts].map(([id,x])=>`<div class="sync-choice">
+    <strong>Две версии карточки</strong>
+    <p>На устройстве · ${esc(versionLabel(x.card))}</p>
+    <p>В облаке · ${esc(versionLabel(asCard(x.row)))}</p>
+    <div class="backup-row">
+    <button class="backup-btn" onclick="resolveVersion('${esc(id)}',true)">Оставить местную</button>
+    <button class="backup-btn" onclick="resolveVersion('${esc(id)}',false)">Принять облачную</button></div></div>`).join("")
+}
+window.addEventListener("online",()=>fullSync());
+window.addEventListener("offline",()=>{if(CL.user)setStatus("Нет сети · данные на устройстве")});
+window.addEventListener("storage",e=>{
+  if(CL.user&&((e.key==="autoCalc_active"&&!e.newValue)||(e.key==="autoCalc_owner"&&e.newValue!==CL.owner)))
+    lockScreen("Сессия изменена на другом экране.",false);
+});
 function cloudBoxHTML(){
 const configured=!!(CL.url&&CL.key);
 let inner="";
@@ -262,7 +396,7 @@ inner=`<div style="color:var(--t3);font-size:10px;line-height:1.5;margin-bottom:
 <label class="edit-lbl">PROJECT URL</label>
 <input type="text" class="wh-sell-input" id="cl-url" placeholder="https://xxxx.supabase.co" value="${esc(CL.url)}">
 <label class="edit-lbl">ANON PUBLIC KEY</label>
-<input type="text" class="wh-sell-input" id="cl-key" placeholder="sb_publishable_… или eyJ…" value="${esc(CL.key)}">
+<input type="text" class="wh-sell-input" id="cl-key" placeholder="sb_publishable_… или eyJ…" autocomplete="off">
 <div style="display:flex;gap:8px">
 <div class="btn-action btn-blue" style="flex:1;margin:0;font-size:11px;padding:10px 0" onclick="cloudSaveCfg()">💾 СОХРАНИТЬ</div>
 ${configured?`<div class="btn-action btn-outline" style="flex:0 0 auto;margin:0;padding:10px 14px;font-size:11px" onclick="CL.showSetup=false;render()">✕</div>`:""}
@@ -271,19 +405,20 @@ ${configured?`<div class="btn-action btn-outline" style="flex:0 0 auto;margin:0;
 // Кнопки настроек проекта (URL/ключ) скрыты: обычному пользователю они не нужны,
 // подключение другого облака — через правку SB_URL_DEFAULT/SB_KEY_DEFAULT в коде
 inner=`<div style="color:var(--t3);font-size:10px;margin-bottom:8px">Войди или зарегистрируйся (первый раз — жми Регистрация):</div>
-<input type="email" class="wh-sell-input" id="cl-email" placeholder="Почта" value="${esc(CL.email)}" oninput="CL.email=this.value">
-<input type="password" class="wh-sell-input" id="cl-pass" placeholder="Пароль (мин. 6 симв.)" oninput="CL.pass=this.value">
+<input type="email" class="wh-sell-input" autocomplete="username" id="cl-email" placeholder="Почта" value="${esc(CL.email)}" oninput="CL.email=this.value">
+<input type="password" class="wh-sell-input" id="cl-pass" placeholder="Пароль (мин. 6 симв.)" autocomplete="current-password" onkeydown="if(event.key==='Enter')cloudLogin(false)">
 <div style="display:flex;gap:8px;margin-bottom:8px">
 <div class="btn-action btn-green" style="flex:1;margin:0;font-size:11px;padding:10px 0" onclick="cloudLogin(false)">ВОЙТИ</div>
 <div class="btn-action btn-blue" style="flex:1;margin:0;font-size:11px;padding:10px 0" onclick="cloudLogin(true)">РЕГИСТРАЦИЯ</div></div>
-<div class="backup-btn" onclick="diagCloud()">🩺 ПРОВЕРИТЬ СВЯЗЬ С ОБЛАКОМ</div>`;
+<div class="backup-btn" onclick="diagCloud()">🩺 ПРОВЕРИТЬ СВЯЗЬ С ОБЛАКОМ</div>
+${!CL.owner?`<button class="backup-btn" onclick="CL.showSetup=true;render()">Проверить настройки</button>`:""}`;
 }else{
 inner=`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
 <div><div style="color:var(--ok2);font-size:11px;font-weight:600">✓ ${esc((CL.user.email||""))}</div>
 <div style="color:var(--t4);font-size:9px;margin-top:2px" id="cloud-status">${esc(CL.status)}</div></div>
 <div class="backup-btn" style="flex:0 0 auto;padding:8px 12px" onclick="cloudLogout()">ВЫЙТИ</div></div>
-<div class="backup-btn" onclick="fullSync()">🔄 СИНХРОНИЗИРОВАТЬ СЕЙЧАС</div>`;
+${conflictHTML()}<div class="backup-btn" onclick="fullSync()">🔄 СИНХРОНИЗИРОВАТЬ СЕЙЧАС</div>`;
 }
 return `<div class="coll-box"><div class="coll-header" style="cursor:default"><span>☁️ Облако ${CL.user?"— подключено":configured?"— войди":"— не настроено"}</span></div>
-<div class="coll-body" id="cloud-box">${inner}</div></div>`}
+<div class="coll-body" id="cloud-box">${!CL.user?`<p class="lock-status" role="status" id="cloud-status">${esc(CL.status)}</p>`:""}${inner}</div></div>`}
 function renderCloudBox(){render()}

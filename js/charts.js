@@ -14,7 +14,7 @@ let _monthsCache=null;
 function monthsData(){
 if(_monthsCache)return _monthsCache;
 const map={};
-S.warehouse.forEach(c=>{if(c.status!=="sold"||!c.sellDate)return;
+S.warehouse.forEach(c=>{if(!priced(c)||c.status!=="sold"||!c.sellDate)return;
 const d=new Date(c.sellDate);if(isNaN(d))return;
 const k=d.getFullYear()*12+d.getMonth();
 (map[k]=map[k]||{profit:0,count:0});const p=carProfit(c);map[k].profit+=Number.isFinite(p)?p:0;map[k].count++});
@@ -29,7 +29,7 @@ return _monthsCache=out}
 function scopeMonthMY(){if(S.statScope==null||S.statScope==="all")return null;
 const d=monthsData()[S.statScope];return d?{m:d.m,y:d.y}:null}
 // только продажи с валидной датой — одна и та же популяция, что в верхней карточке «общая прибыль» и в гистограмме
-function scopedSold(){const sold=S.warehouse.filter(c=>c.status==="sold"&&c.sellDate&&!isNaN(new Date(c.sellDate)));
+function scopedSold(){const sold=S.warehouse.filter(c=>priced(c)&&c.status==="sold"&&c.sellDate&&!isNaN(new Date(c.sellDate)));
 const sm=scopeMonthMY();if(!sm)return sold;
 return sold.filter(c=>{const d=new Date(c.sellDate);return d.getFullYear()===sm.y&&d.getMonth()===sm.m})}
 function scopeShort(){const sm=scopeMonthMY();return sm?MONTH_NAMES[sm.m]+" "+sm.y:"всё время"}

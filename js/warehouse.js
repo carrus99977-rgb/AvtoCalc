@@ -8,17 +8,25 @@ for(const e of S.entries){if(e.currency!=="RUB"&&!(entryRate(e,S.rates)>0)){aler
 const cleanRates={};Object.keys(S.rates).forEach(k=>{cleanRates[k]=numStr(S.rates[k])}); // храним каноничные курсы (точка)
 // цена продажи из «Расчёт прибыли» (ручная или по целевой наценке %) → цена для клиента (askPrice, в ₽);
 // по ней 👤 ЧЕК КЛИЕНТУ потом шлёт сразу, без формы наценки
-const sellRub=pCalc(totR(S.entries,S.rates)).sell;
-const askPrice=sellRub>0?String(Math.round(sellRub)):"";
+const pd=pCalc(totR(S.entries,S.rates));
+if(pd.invalid){alert(MONEY_HINT);return}
+if(pd.noRate){alert("Введите курс "+S.sellCurrency+" или очистите цену продажи.");return}
+if(!pd.sell&&String(S.targetMarkup).trim()){alert("Проверьте наценку");return}
+if(S.display!=="0"||S.editingEntry!==null){alert("Завершите ввод позиции и выберите валюту или очистите поле");return}
+const askPrice=pd.sell>0?String(roundPrice(pd.sell)):"";
+if(pd.sell>0&&!(money(askPrice)>0)){alert(MONEY_HINT);return}
+const quote=pd.sell>0&&!pd.byMarkup?cleanQuote({amount:money(S.sellPrice),currency:S.sellCurrency,
+ rate:S.rates[S.sellCurrency],source:rateSource(S.sellCurrency)}):null;
 S.warehouse.unshift({id:uid(),name:S.carName.trim(),date:new Date().toISOString(),
 rates:cleanRates,eurRate:cleanRates.EUR||"",usdRate:cleanRates.USD||"",
 entries:JSON.parse(JSON.stringify(S.entries)),note:"",updatedAt:new Date().toISOString(),
-info:normCarInfo(S.carInfo),askPrice,
+info:normCarInfo(S.carInfo),askPrice,quote,
 status,transitCheckAt:status==="transit"?new Date().toISOString():null,
 sellPrice:"",sellCurrency:"RUB",sellDate:null,sellRates:null,sellEurRate:"",sellUsdRate:"",history:[]});
 addHist(S.warehouse[0],"created",fmt(carCost(S.warehouse[0]))+" ₽"+(status==="estimate"?" · прикидка":status==="transit"?" · в пути":""));
-saveWH();cloudUpsert(S.warehouse[0]);
-S.carName="";S.entries=[];S.display="0";S.curCat=0;S.showReceipt=false;S.receiptImage=null;S.sellPrice="";S.editingEntry=null;
+if(!saveWH()){S.warehouse.shift();return}
+cloudUpsert(S.warehouse[0]);
+S.carName="";S.entries=[];S.display="0";S.curCat=0;S.showReceipt=false;S.receiptImage=null;S.sellPrice="";S.targetMarkup="";S.sellCurrency="RUB";S.editingEntry=null;
 S.carInfo=normCarInfo(null);
 S.expandedCar=S.warehouse[0].id;saveDraft();render();
 setTimeout(()=>document.getElementById(status==="estimate"?"est-section":status==="transit"?"transit-section":"wh-section")?.scrollIntoView({behavior:"smooth"}),150)}
@@ -102,13 +110,11 @@ S.sellFormRate=(car&&c===car.sellCurrency&&c!=="RUB")?String(carSellRate(car)||"
 else S.sellFormRate=S.rates[c]||"";
 render()}
 // общая валидация и запись формы продажи (используют и продажа, и правка цены)
-function validateSaleForm(){
-if(!(parseRub(S.sellFormPrice)>0)){alert("Введите цену продажи");return false}
-// При ПРАВКЕ продажи не подставляем курс из калькулятора (S.rates — это курс «сегодня», а не
-// курс той сделки): пустое поле → ошибка, иначе исторический курс тихо затрётся текущим.
-// При НОВОЙ продаже дефолт из S.rates уместен (сделка сегодняшняя).
-const sRate=S.sellFormRate||(S.sellEditMode?"":S.rates[S.sellFormCurr])||"";
-if(S.sellFormCurr!=="RUB"&&!(parseNum(sRate)>0)){alert("Введите курс продажи");return false}
+function validateSaleForm(car){
+if(!validDay(S.sellFormDate)||S.sellFormDate<carDateInput(car)||S.sellFormDate>todayStr()){
+alert("Дата продажи должна быть между датой покупки и сегодняшним днём");return false}
+if(!(money(S.sellFormPrice)>0)){alert(MONEY_HINT);return false}
+if(S.sellFormCurr!=="RUB"&&!(parseNum(S.sellFormRate)>0)){alert("Введите курс продажи");return false}
 return true}
 // дата продажи из формы: yyyy-mm-dd → ISO (полдень выбранного дня, без сдвига пояса);
 // пустая/битая → fallback (при продаже — сейчас, при правке — прежняя дата)
@@ -116,9 +122,9 @@ function sellFormDateISO(fb){
 if(!/^\d{4}-\d{2}-\d{2}$/.test(S.sellFormDate||""))return fb;
 const d=new Date(S.sellFormDate+"T12:00:00");return isNaN(d)?fb:d.toISOString()}
 function applySaleForm(car){
-car.sellPrice=String(parseRub(S.sellFormPrice)||0);car.sellCurrency=S.sellFormCurr; // целые единицы («500,000»=500000, не 500)
+car.sellPrice=String(parseRub(S.sellFormPrice)||0);car.sellCurrency=S.sellFormCurr;
 // правка продажи: без фолбэка на курс калькулятора (см. validateSaleForm), чтобы не затереть курс сделки
-const sRate=S.sellFormRate||(S.sellEditMode?"":S.rates[S.sellFormCurr])||"";
+const sRate=S.sellFormRate;
 car.sellRates={};
 if(S.sellFormCurr!=="RUB")car.sellRates[S.sellFormCurr]=numStr(sRate);
 // зеркала для совместимости со старыми версиями
@@ -126,8 +132,8 @@ car.sellEurRate=car.sellRates.EUR||"";car.sellUsdRate=car.sellRates.USD||""}
 // краткая запись о продаже для истории/деталей: «1 500 000 ₽» или «20 000 € → 1 904 048 ₽»
 function saleStr(car){const s=curInfo(car.sellCurrency);const p=fmt(parseNum(car.sellPrice)||0)+" "+s.symbol;
 return car.sellCurrency!=="RUB"?p+" → "+fmt(carSellRub(car))+" ₽":p}
-function doSell(id){const car=S.warehouse.find(c=>c.id===id);if(!car)return;
-if(!validateSaleForm())return;
+function doSell(id){const car=S.warehouse.find(c=>c.id===id);if(!car||car.status==="sold"||!priced(car))return;
+if(!validateSaleForm(car))return;
 S.rateApply=null;
 applySaleForm(car);car.status="sold";car.sellDate=sellFormDateISO(new Date().toISOString());
 addHist(car,"sold",saleStr(car));
@@ -139,7 +145,7 @@ S.sellFormPrice=String(car.sellPrice||"");S.sellFormCurr=car.sellCurrency||"RUB"
 S.sellFormRate=car.sellCurrency!=="RUB"?String(carSellRate(car)||""):"";
 S.sellFormDate=car.sellDate?isoToDateInput(car.sellDate):todayStr();render()}
 function saveSaleEdit(id){const car=S.warehouse.find(c=>c.id===id);if(!car||car.status!=="sold")return;
-if(!validateSaleForm())return;
+if(!validateSaleForm(car))return;
 const was=saleStr(car),wasD=car.sellDate; // фиксируем «было» до применения новых значений
 applySaleForm(car);
 car.sellDate=sellFormDateISO(car.sellDate); // продал вчера, внёс сегодня — правится и дата
@@ -184,14 +190,14 @@ function calcClientQuote(id){const car=S.warehouse.find(c=>c.id===id);const q=S.
 const cost=carCost(car);const p=lbNum(q.pct),a=parseRub(q.add); // % допускает дробь/скидку; +₽ — целые рубли (500,000 = 500 000)
 const hasP=isFinite(p)&&p>-100,hasA=isFinite(a)&&a>0;
 if(!hasP&&!hasA){alert("Введите наценку % или сумму +₽ сверху (или впишите цену вручную)");return}
-const v=Math.max(0,Math.round(cost*(1+(hasP?p:0)/100)+(hasA?a:0)));
+const v=Math.max(0,roundPrice(cost*(1+(hasP?p:0)/100)+(hasA?a:0)));
 if(!(v>0)){alert("Не получилось рассчитать (себестоимость 0 — нет курсов?). Впишите цену вручную.");return}
 q.price=String(v);render()}
 // Отправка/скачивание чека клиенту с этой ценой + запись в историю. dl=true — скачать, иначе поделиться.
 function sendClientQuote(id,dl){const car=S.warehouse.find(c=>c.id===id);const q=S.clientQuote;if(!car||!q)return;
-const price=parseRub(q.price)||0;        // целые рубли: «500,000» = 500 000, а не 500
+const price=parseRub(q.price)||0;
 if(!(price>0)){alert("Введите цену клиенту или рассчитайте по наценке %");return}
-if(q.save)car.askPrice=String(price);    // запомнить в карточке (иначе карточку не трогаем)
+if(q.save&&String(price)!==car.askPrice){car.askPrice=String(price);car.quote=null;}    // запомнить в карточке (иначе карточку не трогаем)
 // чек рисуем по цене; для разового режима — по клону, чтобы НЕ мутировать карточку (и не оставить цену при сбое рисования)
 const du=drawClientReceiptPNG(q.save?car:{...car,askPrice:String(price)});
 pushQuoteHist(car,price);                // след в истории (дедуп одинаковых подряд)
@@ -206,7 +212,7 @@ render()}
 // scope: "stock" (склад) или "estimate" (прикидки) — курс применяем раздельно, не смешивая
 function raCars(scope){return S.warehouse.filter(c=>scope?c.status===scope:(c.status==="stock"||c.status==="estimate"))}
 const raR4=x=>String(Math.round(x*1e4)/1e4); // курс рынка → 4 знака (как applyMarket)
-function openRateApply(scope){scope=scope==="estimate"?"estimate":"stock";const cars=raCars(scope);
+function openRateApply(scope){scope=scope==="estimate"?"estimate":"stock";const cars=raCars(scope).filter(c=>priced(c)&&(scope!=="stock"||whMatch(c)));
 if(!cars.length){alert(scope==="estimate"?"Нет прикидок":"Склад пуст");return}
 if(!cars.some(c=>c.entries.some(e=>e.currency!=="RUB"))){alert("Нет валютных позиций — курс применять не к чему");return}
 // панели/режимы взаимоисключаемы: открытая правка + применение курса иначе откатят друг друга
@@ -242,15 +248,15 @@ if(!it.off&&raWillApply(car,pr))n++;
 if(!car.entries.some(e=>e.currency!=="RUB"))return;
 const nc=document.getElementById("ra-nc-"+it.id),dl=document.getElementById("ra-d-"+it.id);
 const cur=carCost(car),nw=raNewCost(car),d=Math.round(nw)-Math.round(cur);
-if(nc)nc.textContent=fmt(Math.round(nw))+" ₽";
+if(nc)nc.textContent=fmt(nw)+" ₽";
 if(dl){dl.textContent=d?(d>0?"+":"")+fmt(d)+" ₽":"";dl.style.color=d>0?"var(--neg)":d<0?"var(--pos)":"var(--t4)"}});
 const cEl=document.getElementById("ra-count");if(cEl)cEl.textContent=n}
-function raApply(){const ra=S.rateApply;if(!ra)return;
+function raApply(){const ra=S.rateApply;if(!ra||ra.scope!=="estimate")return;
 const rUSD=parseNum(ra.rates.USD),rEUR=parseNum(ra.rates.EUR);
 if(!(rUSD>0)&&!(rEUR>0)){alert("Введите рыночный курс (USD и/или EUR)");return}
 const pr={};if(rUSD>0)pr.USD=rUSD;if(rEUR>0)pr.EUR=rEUR;
 const sel=ra.items.filter(it=>!it.off).map(it=>S.warehouse.find(c=>c.id===it.id)).filter(Boolean)
-.filter(c=>raWillApply(c,pr));
+.filter(c=>c.status==="estimate"&&raWillApply(c,pr));
 if(!sel.length){alert("Нет отмеченных машин с валютными позициями под этот курс");return}
 showConfirm(`Применить рыночный курс к ${sel.length} маш.? Курс всех валютных позиций будет перебит, себестоимость пересчитается.`,()=>{
 const undo=[]; // снимок только реально изменённых машин
@@ -260,7 +266,7 @@ const oldR={};car.entries.forEach(e=>{if(e.currency!=="RUB"&&!(e.currency in old
 const before={id:car.id,entries:JSON.parse(JSON.stringify(car.entries)),rates:{...(car.rates||{})},
 eurRate:car.eurRate,usdRate:car.usdRate,history:JSON.parse(JSON.stringify(car.history||[]))};
 let mut=false;
-car.entries.forEach(e=>{if(e.currency!=="RUB"&&pr[e.currency]>0){const nr=numStr(pr[e.currency]);if(e.rate!==nr){e.rate=nr;mut=true}}});
+car.entries.forEach(e=>{if(e.currency!=="RUB"&&pr[e.currency]>0){const nr=numStr(pr[e.currency]);if(e.rate!==nr){e.rate=nr;e.source="Переоценка прикидки";mut=true}}});
 // car.rates — только для валют, реально используемых машиной (не затираем чужие фолбэки — напр. EUR у USD-only машины)
 if(!car.rates)car.rates={};const used=new Set(car.entries.map(e=>e.currency));
 Object.keys(pr).forEach(k=>{if(used.has(k)){const nr=numStr(pr[k]);if(car.rates[k]!==nr){car.rates[k]=nr;mut=true}}});
@@ -287,7 +293,7 @@ const pr=raPr();
 const nSel=items.filter(it=>!it.off&&raWillApply(byId[it.id],pr)).length;
 let h=`<div class="coll-box" id="rate-apply"><div class="coll-header" style="cursor:default"><span>🏦 Рыночный курс → ${ra.scope==="estimate"?"прикидкам":"складу"}</span></div>
 <div class="coll-body">
-<div style="color:var(--t3);font-size:10px;line-height:1.5;margin-bottom:8px">Курс с рынка (Камкомбанк) — можно поправить. Применяется ко ВСЕМ валютным позициям отмеченных машин; себестоимость пересчитается (с отменой).</div>
+<div style="color:var(--t3);font-size:10px;line-height:1.5;margin-bottom:8px">${ra.scope==="stock"?"Только сравнение. Курсы реальных оплат и себестоимость останутся прежними.":"Можно пересчитать выбранные прикидки. Фактические оплаты на складе не изменятся."}</div>
 ${!ra.fromMarket?`<div style="color:var(--warn);font-size:10px;margin-bottom:8px">⚠ Рыночный курс не загрузился — в полях подставлены текущие курсы калькулятора. Жми «↻ РЫНОК» или впиши вручную.</div>`:""}
 <div class="bulk-rate-row">
 <div class="bulk-rate-field"><label class="edit-lbl">$ USD / ₽</label>
@@ -303,21 +309,21 @@ h+=`<div class="edit-entry-card" style="padding:8px 10px;${it.off?"opacity:.5":"
 <input type="checkbox" ${it.off?"":"checked"} onchange="raToggle('${esc(car.id)}',this.checked)">
 <span style="flex:1;min-width:0;color:var(--t0);font-weight:600">🚗 ${esc(car.name)}${car.status==="estimate"?` · <span style="color:var(--t3);font-weight:400">прикидка</span>`:""}</span></label>
 <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;margin-top:5px;padding-left:26px">
-<span style="color:var(--t4)">${fmt(cur)} ₽${willApply?` → <b id="ra-nc-${esc(car.id)}" style="color:var(--gold)">${fmt(Math.round(nw))} ₽</b>`:` <span style="color:var(--t4)">(${hasFx?"нет курса для валюты":"нет валютных"})</span>`}</span>
+<span style="color:var(--t4)">${fmt(cur)} ₽${willApply?` → <b id="ra-nc-${esc(car.id)}" style="color:var(--gold)">${fmt(nw)} ₽</b>`:` <span style="color:var(--t4)">(${hasFx?"нет курса для валюты":"нет валютных"})</span>`}</span>
 ${willApply?`<span id="ra-d-${esc(car.id)}" style="color:${d>0?"var(--neg)":d<0?"var(--pos)":"var(--t4)"}">${d?(d>0?"+":"")+fmt(d)+" ₽":""}</span>`:""}</div></div>`});
 h+=`<div style="display:flex;gap:8px;margin-top:8px">
-<div class="btn-action btn-green" style="flex:1;margin:0" onclick="raApply()">✅ ПРИМЕНИТЬ (<span id="ra-count">${nSel}</span>)</div>
+${ra.scope==="estimate"?`<div class="btn-action btn-green" style="flex:1;margin:0" onclick="raApply()">ПРИМЕНИТЬ (<span id="ra-count">${nSel}</span>)</div>`:`<div class="btn-action btn-green" style="flex:1;margin:0" onclick="closeRateApply()">ЗАКРЫТЬ СРАВНЕНИЕ</div>`}
 <div class="btn-action btn-outline" style="flex:0 0 auto;margin:0;padding:10px 16px" onclick="closeRateApply()">✕</div></div>
 </div></div>`;
 return h}
 function cpToCalc(id){const car=S.warehouse.find(c=>c.id===id);if(!car)return;
 const doCopy=()=>{
-S.carName=car.name;
+S.carName=car.name;S.rateSources={};S.cbrInfo="";
 S.carInfo=normCarInfo(car.info); // данные авто (VIN, цвета, год) едут вместе с расчётом
 const cr=carRates(car);Object.keys(cr).forEach(c=>{if(cr[c])S.rates[c]=cr[c]});
 car.entries.forEach(e=>{if(e.currency!=="RUB"&&CUR[e.currency]&&!S.activeCur.includes(e.currency))S.activeCur.push(e.currency)});
 S.activeCur=Object.keys(CUR).filter(k=>S.activeCur.includes(k));
-S.entries=JSON.parse(JSON.stringify(car.entries));S.display="0";S.curCat=0;S.showReceipt=false;S.sellPrice="";
+S.entries=JSON.parse(JSON.stringify(car.entries));S.display="0";S.curCat=0;S.showReceipt=false;S.sellPrice="";S.targetMarkup="";S.sellCurrency="RUB";
 S.editingEntry=null; // иначе форма правки позиции «прилипнет» к скопированной машине со старыми значениями
 saveDraft();render();window.scrollTo({top:0,behavior:"smooth"});
 // копия не связана с машиной: правки в калькуляторе её не меняют, а сохранение создаст новую — говорим прямо
@@ -343,12 +349,12 @@ if(o!==n&&(o||n))parts.push("курс "+(sym[c]||c)+" "+(o?fmtRate(Number(o)):"�
 // позиции — сопоставляем по названию (label), запасной ключ — категория.
 // Очередь старых на каждый ключ: дубли одного названия (две «Прочие расходы») мэтчим по ПОРЯДКУ.
 const key=e=>(e.label||e.category||"позиция");
-const oldByKey={};(oldE||[]).forEach(e=>{(oldByKey[key(e)]=oldByKey[key(e)]||[]).push(e)});
+const oldByKey=Object.create(null);(oldE||[]).forEach(e=>{(oldByKey[key(e)]=oldByKey[key(e)]||[]).push(e)});
 (newE||[]).forEach(e=>{const k=key(e);const o=(oldByKey[k]||[]).shift();
 const cur=e.currency==="RUB"?"₽":(sym[e.currency]||e.currency);
-const na=Math.round(parseNum(e.amount));
+const na=money(e.amount);
 if(!o)parts.push("+ "+k+": "+fmt(na)+" "+cur);
-else{const oa=Math.round(parseNum(o.amount));if(oa!==na)parts.push(k+": "+fmt(oa)+"→"+fmt(na)+" "+cur)}});
+else{const oa=parseNum(o.amount);if(oa!==na)parts.push(k+": "+fmt(oa)+"→"+fmt(na)+" "+cur)}});
 // не разобранные из очередей = удалённые позиции
 Object.keys(oldByKey).forEach(k=>{(oldByKey[k]||[]).forEach(()=>parts.push("− "+k))});
 return parts}
@@ -356,7 +362,7 @@ return parts}
 function startCarEdit(id){const car=S.warehouse.find(c=>c.id===id);if(!car)return;
 S.editingCarId=id;S.sellingCarId=null;S.sellEditMode=false;S.clientQuote=null;S.rateApply=null;S.listBuilder=null;S.expandedCar=id;
 S.editName=car.name;S.editDate=carDateInput(car);S.editAskPrice=car.askPrice||"";S.editNote=car.note||"";
-S.editInfo=normCarInfo(car.info);
+S.editInfo=normCarInfo(car.info);S.bulkBefore=new Map();S.editStarted=car.updatedAt;
 const cr=carRates(car);
 S.editCarEntries=car.entries.map(e=>({...e,
 rate:e.rate||(e.currency==="RUB"?"":(cr[e.currency]||""))}));
@@ -373,8 +379,12 @@ document.querySelectorAll("input[data-bulk-cur]").forEach(el=>{const c=el.getAtt
 if(c in S.bulkRates&&document.activeElement!==el)el.value=S.bulkRates[c]})}
 function cancelCarEdit(){S.editingCarId=null;S.editCarEntries=null;render()}
 function saveCarEdit(id){const car=S.warehouse.find(c=>c.id===id);if(!car||!S.editCarEntries)return;
+if(car.updatedAt!==S.editStarted){alert("Карточка обновлена на другом устройстве. Откройте её заново.");return}
+if(!validDay(S.editDate)||S.editDate>todayStr()||(car.sellDate&&S.editDate>isoToDateInput(car.sellDate))){alert("Проверьте дату покупки");return}
+if(String(S.editAskPrice).trim()&&!(money(S.editAskPrice)>0)){alert(MONEY_HINT);return}
+if(Object.values(S.bulkRates).some(v=>String(v).trim()&&!(parseNum(v)>0))){alert("Проверьте общий курс");return}
 if(!String(S.editName||"").trim()){alert("Введите название авто");return}
-for(const e of S.editCarEntries){if(!(parseNum(e.amount)>0)){alert("Проверьте суммы — есть пустые или нулевые");return}
+for(const e of S.editCarEntries){if(!(money(e.amount)>0)){alert(MONEY_HINT);return}
 if(e.currency!=="RUB"&&!(parseNum(e.rate)>0)){alert("Проверьте курсы — есть пустые");return}}
 const oldCost=carCost(car); // себестоимость до правки — для истории
 // снимок ДО перезаписи — чтобы в истории показать что именно менялось (курсы, суммы позиций).
@@ -387,27 +397,29 @@ const oldNameSnap=car.name;
 const sig=c=>JSON.stringify({n:c.name||"",no:c.note||"",a:c.askPrice||"",d:carDateInput(c),e:c.entries,i:c.info||null});
 const before=sig(car);
 car.entries=S.editCarEntries.map(e=>{const{_new,...rest}=e;
-return{...rest,amount:parseNum(e.amount),rate:e.currency==="RUB"?"":numStr(e.rate)}});
+return{...rest,amount:money(e.amount),rate:e.currency==="RUB"?"":numStr(e.rate)}});
 // ресинк карты курсов машины из позиций (иначе car.rates устаревает → cpToCalc/raApply берут старый курс)
 car.rates=car.rates||{};car.entries.forEach(e=>{if(e.currency!=="RUB"&&e.rate)car.rates[e.currency]=e.rate});
 car.eurRate=car.rates.EUR||"";car.usdRate=car.rates.USD||"";
 car.name=S.editName.trim();
 car.note=String(S.editNote||"").trim().slice(0,500);
 car.info=normCarInfo(S.editInfo);
-const ap=parseRub(S.editAskPrice);car.askPrice=ap>0?String(ap):""; // целые рубли («500,000»=500000)
+const ap=money(S.editAskPrice),ask=ap>0?String(ap):"";
+if(ask!==car.askPrice)car.quote=null;
+car.askPrice=ask;
 // пустую/битую дату не трогаем; иначе фиксируем полдень выбранного дня (без сдвига пояса)
-if(/^\d{4}-\d{2}-\d{2}$/.test(S.editDate||"")){const d=new Date(S.editDate+"T12:00:00");if(!isNaN(d))car.date=d.toISOString()}
-if(sig(car)!==before){const newCost=carCost(car);const dCost=Math.round(newCost)-Math.round(oldCost); // дельта на уровне ₽
+if(carDateInput(car)!==S.editDate){const d=new Date(S.editDate+"T12:00:00");if(!isNaN(d))car.date=d.toISOString()}
+if(sig(car)!==before){const newCost=carCost(car);const dCost=roundPrice(newCost-oldCost); // дельта на уровне ₽
 const parts=editDiffNote(oldEntriesSnap,car.entries); // что именно менялось (курсы из позиций, суммы)
 if(car.name!==oldNameSnap)parts.unshift("название");
 let det=parts.join(" · ");if(det.length>88)det=det.slice(0,87)+"…"; // оставляем место для итоговой суммы (лимит 120)
 addHist(car,"edited",(det?det+" · ":"")+fmt(newCost)+" ₽"+(dCost?" ("+(dCost>0?"+":"")+fmt(dCost)+")":""));}
 S.editingCarId=null;S.editCarEntries=null;touch(car);saveWH();cloudUpsert(car);render()}
 function updEditEntry(i,field,val){if(!S.editCarEntries)return;S.editCarEntries[i][field]=val;
-if(field==="rate")syncBulkRates();updEditCost()}
+if(field==="rate"){const e=S.editCarEntries[i];S.bulkBefore.delete(e);e.source="Вручную";syncBulkRates()}updEditCost()}
 function updEditCost(){if(!S.editCarEntries)return;
 const car=S.warehouse.find(c=>c.id===S.editingCarId);if(!car)return;
-const entries=S.editCarEntries.map(e=>({...e,amount:parseNum(e.amount)||0}));
+const entries=S.editCarEntries.map(e=>({...e,amount:money(e.amount)||0}));
 // null вместо карты курсов машины: строка без введённого курса честно даёт 0 ₽ в превью
 const cost=totR(entries,null);
 const el=document.getElementById("edit-cost-val");if(el)el.textContent=fmt(cost)+" ₽";
@@ -418,10 +430,16 @@ if(del){del.textContent=(diff===0?"без изменений":(diff>0?"+":"")+fm
 del.style.color=diff>0?"var(--neg)":diff<0?"var(--pos)":"var(--t4)"}}
 // Общий курс валюты: вводишь — он СРАЗУ встаёт во все позиции этой валюты (раньше нужно было ещё нажать
 // «→ ВСЕМ», и без этого «Сохранить» ничего не меняло). Без render(): поле не теряет фокус при наборе.
-function bulkInput(curr,val){if(!S.editCarEntries)return;S.bulkRates[curr]=val;
-if(!(parseNum(val)>0))return; // пусто/недописано — позиции не трогаем
-const cv=numStr(val);S.editCarEntries.forEach(e=>{if(e.currency===curr)e.rate=cv});
-document.querySelectorAll('input[data-rate-cur="'+curr+'"]').forEach(el=>{el.value=cv});
+function bulkInput(curr,val){
+if(!S.editCarEntries)return;
+S.bulkRates[curr]=val;
+const matching=S.editCarEntries.filter(e=>e.currency===curr);
+for(const e of matching){
+if(!S.bulkBefore.has(e))S.bulkBefore.set(e,{rate:e.rate,source:e.source||""});
+if(parseNum(val)>0){e.rate=numStr(val);e.source="Вручную"}
+else Object.assign(e,S.bulkBefore.get(e));
+}
+document.querySelectorAll('input[data-rate-cur="'+curr+'"]').forEach((el,i)=>{if(matching[i])el.value=matching[i].rate});
 updEditCost()}
 
 // ===== ДОБАВЛЕНИЕ РАСХОДА К МАШИНЕ (в режиме правки) =====
@@ -435,7 +453,7 @@ S.editCarEntries.splice(i,1);syncBulkRates();render()}
 function setEditEntryCat(i,catId){const c=CATS.find(x=>x.id===catId);const e=S.editCarEntries&&S.editCarEntries[i];
 if(!c||!e)return;e.category=c.id;e.label=c.label;e.icon=c.icon;updEditCost()}
 function setEditEntryCur(i,cur){const e=S.editCarEntries&&S.editCarEntries[i];if(!e||!CUR[cur])return;
-e.currency=cur;e.rate=cur==="RUB"?"":(S.rates[cur]||"");syncBulkRates();render()}
+S.bulkBefore.delete(e);e.source=rateSource(cur);e.currency=cur;e.rate=cur==="RUB"?"":(S.rates[cur]||"");syncBulkRates();render()}
 // выбор цвета кузова/салона в правке машины (свотч или палитра); "" — сброс. Пишется в car при СОХРАНИТЬ.
 function setEditColor(field,hex){if(!S.editInfo)return;S.editInfo[field]=normColor(hex);S.colorOpen=null;render()}
 
@@ -460,27 +478,29 @@ reader.onload=e=>{try{const data=JSON.parse(e.target.result);
 const rawAll=Array.isArray(data)?data:(data.warehouse||[]);
 const MAX_IMPORT=5000; // потолок против раздутого бэкапа (реальному складу столько не нужно)
 const raw=(Array.isArray(rawAll)?rawAll:[]).slice(0,MAX_IMPORT);
-const cars=raw.map(normalizeCar).filter(Boolean);
-if(!cars.length){alert("Файл не содержит данных склада");return}
+const cars=raw.map(c=>{
+const n=normalizeCar(c);
+if(!n||!priced(n)||n.entries.length!==c.entries.length)return null;
+if(c.entries.some(e=>!["USD","EUR","RUB"].includes(e.currency)||!(money(e.amount)>0)))return null;
+if(n.status==="sold"&&(!(money(c.sellPrice)>0)||!["USD","EUR","RUB"].includes(c.sellCurrency)||!n.sellDate||isoToDateInput(n.sellDate)<carDateInput(n)))return null;
+return n}).filter(Boolean);
+if(!cars.length){alert("Нет подходящих карточек. Проверьте суммы, даты, валюты и курсы в файле.");return}
 const skipped=raw.length-cars.length;
 const truncated=(Array.isArray(rawAll)?rawAll.length:0)-raw.length;
-showConfirm(`Найдено машин: ${cars.length}${skipped?` (пропущено битых: ${skipped})`:""}${truncated>0?` (обрезано сверх лимита: ${truncated})`:""}. Добавить к текущему складу? (дубликаты по ID — по свежести)`,()=>{
-cars.forEach(nc=>{const i=S.warehouse.findIndex(c=>c.id===nc.id);
-// не затираем более свежую локальную версию старым бэкапом (сравнение по updatedAt)
-if(i>=0){if(tsKey(nc.updatedAt)>=tsKey(S.warehouse[i].updatedAt))S.warehouse[i]=nc}
-else S.warehouse.push(nc)});
-// импортированные машины минуют очередь — помечаем состояние несинхронизированным,
-// чтобы выход не стёр их, пока fullSync не подтвердит загрузку в облако
-if(typeof CL!=="undefined")CL.synced=false;
-saveWH();render();
-// в облако — через слияние по свежести (а не слепой upsert каждой машины: тот откатывал бы
-// более свежие облачные данные и давал O(n²) пере-сериализацию очереди)
+showConfirm(`Найдено машин: ${cars.length}${skipped?` (пропущено неполных или повреждённых: ${skipped})`:""}${truncated>0?` (обрезано сверх лимита: ${truncated})`:""}. Добавить к текущему складу? (совпадения по ID пропускаются)`,()=>{
+if(screenLocked())return;
+const added=[];
+for(const nc of cars){
+if(S.warehouse.some(c=>c.id===nc.id))continue;
+S.warehouse.push(nc);added.push(nc)}
+if(!saveWH()){S.warehouse.splice(S.warehouse.length-added.length);return}
+added.forEach(cloudUpsert);render();
 if(typeof fullSync==="function")fullSync()})}catch(err){alert("Ошибка чтения файла")}};
 reader.readAsText(f);ev.target.value=""});
 
 // ===== ПОИСК И СОРТИРОВКА =====
 function whMatch(car){const q=S.whSearch.trim().toLowerCase();
-return !q||(car.name+" "+(car.note||"")).toLowerCase().includes(q)}
+return !q||(car.name+" "+(car.note||"")+" "+(car.info?.vin||"")).toLowerCase().includes(q)}
 function sortStock(list){const l=[...list];
 if(S.whSort==="old")return l.sort((a,b)=>(a.date||"").localeCompare(b.date||""));
 if(S.whSort==="exp")return l.sort((a,b)=>carCost(b)-carCost(a));
@@ -500,7 +520,7 @@ const b=document.getElementById("sold-list");if(b)b.innerHTML=soldListHTML()}
 
 function whHTML(){
 const stk=S.warehouse.filter(c=>c.status==="stock");
-const frozen=stk.reduce((s,c)=>s+carCost(c),0);
+const frozen=stk.filter(priced).reduce((s,c)=>s+carCost(c),0);
 const avgAge=stk.length?Math.round(stk.reduce((s,c)=>s+daysBetween(c.date,new Date()),0)/stk.length):0;
 let h=`<div class="section-divider" id="wh-section"><span>🏭 Склад (${stk.length})</span></div>`;
 if(backupNeeded())h+=`<div class="backup-warn">
@@ -517,7 +537,7 @@ h+=rateApplyHTML("stock");
 if(stk.length)h+=`<div class="stats-bar">
 <div class="stat-card"><div class="stat-num gold">${fmt(frozen)}</div><div class="stat-lbl">ЗАМОРОЖЕНО ₽</div></div>
 <div class="stat-card"><div class="stat-num blue">${avgAge}</div><div class="stat-lbl">СР. ДНЕЙ НА СКЛАДЕ</div></div></div>`;
-if(S.warehouse.length)h+=`<input type="text" class="wh-search" placeholder="🔍 Поиск по названию" value="${esc(S.whSearch)}" oninput="S.whSearch=this.value;rLists()">
+if(S.warehouse.length)h+=`<input type="text" class="wh-search" placeholder="Название, VIN или заметка" value="${esc(S.whSearch)}" oninput="S.whSearch=this.value;rLists()">
 <div class="sort-row">${[["new","СНАЧАЛА НОВЫЕ"],["old","СТАРЫЕ"],["exp","ДОРОЖЕ"],["cheap","ДЕШЕВЛЕ"]].map(([k,lbl])=>`<div class="sort-chip ${S.whSort===k?"active":""}" onclick="S.whSort='${k}';render()">${lbl}</div>`).join("")}<div class="sort-chip rate-chip" onclick="openRateApply('stock')">🏦 КУРС РЫНКА</div></div>`;
 h+=`<div id="wh-list">${stockListHTML()}</div>`;
 return h}
@@ -542,7 +562,7 @@ return h}
 
 function soldHTML(){
 const sld=S.warehouse.filter(c=>c.status==="sold");
-const tp=sld.reduce((s,c)=>s+carProfit(c),0);
+const tp=sld.filter(priced).reduce((s,c)=>s+carProfit(c),0);
 let h=`<div class="section-divider sold" id="sold-section"><span>💰 Проданные (${sld.length})</span></div>`;
 if(sld.length)h+=`<div class="stats-bar">
 <div class="stat-card"><div class="stat-num green">${sld.length}</div><div class="stat-lbl">МАШИН</div></div>
@@ -554,15 +574,17 @@ return h}
 function staleDaysHTML(car){const d=daysBetween(car.date,new Date());
 const c=d>=90?"var(--neg)":d>=60?"var(--warn)":"";
 return c?` · <span style="color:${c};font-weight:700">${d} дн. на складе ${d>=90?"🔥":"⏳"}</span>`:` · ${d} дн. на складе`}
-// зафиксированный курс машины по валютам (из позиций): {USD:80.39, EUR:92.1}. Первый непустой курс на валюту
-// (после «курса рынка» они единые). RUB-only машина → пусто.
-function carFixRates(car){const by={};(car.entries||[]).forEach(e=>{
-if(e.currency&&e.currency!=="RUB"&&by[e.currency]===undefined){const r=parseNum(e.rate);if(r>0)by[e.currency]=r}});return by}
-function carRateChipHTML(car){const by=carFixRates(car);const sym={USD:"$",EUR:"€"};
-const parts=["USD","EUR"].filter(c=>by[c]>0).map(c=>`${sym[c]} ${fmtRate(by[c])}`);
-Object.keys(by).forEach(c=>{if(c!=="USD"&&c!=="EUR"&&by[c]>0)parts.push(`${c} ${fmtRate(by[c])}`)});
+function carRateChipHTML(car){
+const parts=[];
+for(const c of ["USD","EUR"]){
+const rr=[...new Set(car.entries.filter(e=>e.currency===c).map(e=>entryRate(e,carRates(car))).filter(Boolean))];
+if(rr.length)parts.push(curInfo(c).symbol+" "+rr.map(fmtRate).join(" / "))}
 return parts.length?`<span class="wh-rate-chip">💱 ${parts.join(" · ")}</span>`:""}
 function carCardHTML(car){
+if(!priced(car)&&S.editingCarId!==car.id)return `<div class="wh-card"><div class="wh-car-name">${esc(car.name)}</div>
+<p>Нет суммы или курса. Машина исключена из финансовых итогов до проверки.</p>
+<button class="backup-btn" onclick="startCarEdit('${esc(car.id)}')">Проверить расходы</button>
+${car.status==="sold"?`<button class="backup-btn" onclick="retStock('${esc(car.id)}')">Отменить продажу</button>`:""}</div>`;
 const cost=carCost(car),exp=S.expandedCar===car.id,selling=S.sellingCarId===car.id,editing=S.editingCarId===car.id;
 const sellR=carSellRub(car),pr=sellR-cost;
 const rateChip=carRateChipHTML(car); // зафиксированный за позициями курс — под ценой справа
@@ -641,7 +663,7 @@ ${e.currency!=="RUB"?`<div class="edit-field"><label class="edit-lbl">КУРС �
 <input type="text" inputmode="decimal" maxlength="16" class="edit-input" data-rate-cur="${esc(e.currency)}" value="${esc(e.rate)}" oninput="updEditEntry(${i},'rate',this.value)"></div>`:""}
 </div></div>`}});
 h+=`<div class="backup-btn" style="margin-bottom:10px" onclick="addEditEntry()">➕ ДОБАВИТЬ РАСХОД</div>`;
-const editCost=totR(S.editCarEntries.map(e=>({...e,amount:parseNum(e.amount)||0})),null);
+const editCost=totR(S.editCarEntries.map(e=>({...e,amount:money(e.amount)||0})),null);
 const editDiff=editCost-cost;
 h+=`<div class="edit-cost-preview"><span class="ecp-lbl">СЕБЕСТОИМОСТЬ</span>
 <div style="text-align:right"><div class="ecp-val" id="edit-cost-val">${fmt(editCost)} ₽</div>
@@ -657,13 +679,14 @@ h+=`<div class="wh-detail">
 car.entries.forEach(e=>{const cm=curInfo(e.currency);const r=entryRate(e,cr);
 const rv=entryRub(e,cr);
 h+=`<div class="wh-detail-row"><span class="wh-detail-lbl">${esc(e.icon)} ${esc(e.label)}</span>
-<span class="wh-detail-val">${esc(fmt(e.amount))} ${cm.symbol}${e.currency!=="RUB"?" × "+(r?fmtRate(r):"⚠ нет курса")+" = "+fmt(rv)+" ₽":""}</span></div>`});
+<span class="wh-detail-val">${esc(fmt(e.amount))} ${cm.symbol}${e.currency!=="RUB"?" × "+(r?fmtRate(r):"⚠ нет курса")+" = "+fmt(rv)+" ₽":""}${e.source?`<br><small>${esc(e.source)}</small>`:""}</span></div>`});
 h+=`<div class="wh-detail-row" style="border-top:2px solid var(--br2);padding-top:8px;margin-top:4px">
 <span style="color:var(--gold);font-size:12px;font-weight:700">СЕБЕСТОИМОСТЬ</span>
 <span style="color:var(--gold);font-size:15px;font-weight:700;font-variant-numeric:tabular-nums">${fmt(cost)} ₽</span></div>`;
 if(mk)h+=`<div class="wh-detail-row"><span class="wh-detail-lbl">💱 В валюте по рынку (${fmtRate(mk.usd)} ₽/$)</span>
 <span class="wh-detail-val">≈ ${fmt(cost/mk.usd)} $${mk.eur?` · ${fmt(cost/mk.eur)} €`:""}</span></div>`;
-if(car.status==="stock"&&parseNum(car.askPrice)>0)h+=`<div class="wh-detail-row">
+if(car.quote)h+=`<div class="wh-detail-row"><span class="wh-detail-lbl">Плановая цена</span><span class="wh-detail-val">${fmt(car.quote.amount)} ${esc(car.quote.currency)}${car.quote.currency==="RUB"?"":" × "+fmtRate(car.quote.rate)} → ${fmt(Number(car.askPrice))} ₽</span></div>`;
+if(car.status==="stock"&&parseNum(car.askPrice)>0&&!car.quote)h+=`<div class="wh-detail-row">
 <span class="wh-detail-lbl">💰 Цена для клиента</span>
 <span class="wh-detail-val">${fmt(parseNum(car.askPrice))} ₽</span></div>`;
 const specs=carSpecsStr(car.info);
@@ -733,7 +756,7 @@ h+=`<div class="wh-sell-form" onclick="event.stopPropagation()">
 <div class="bulk-apply" onclick="calcClientQuote('${esc(car.id)}')">→ РАССЧИТАТЬ</div></div>
 <label class="sell-rate-lbl">ЦЕНА КЛИЕНТУ ₽ (можно вписать вручную)</label>
 <input type="text" inputmode="decimal" maxlength="16" class="wh-sell-input" placeholder="0" value="${esc(q.price)}" oninput="S.clientQuote.price=this.value;rClientQuotePv()">
-<div id="cq-pv" style="color:var(--gold);font-size:13px;font-weight:700;margin:2px 0 8px">${cqPv>0?"Итог клиенту: "+fmt(Math.round(cqPv))+" ₽":"—"}</div>
+<div id="cq-pv" style="color:var(--gold);font-size:13px;font-weight:700;margin:2px 0 8px">${cqPv>0?"Итог клиенту: "+fmt(cqPv)+" ₽":"—"}</div>
 <label style="display:flex;align-items:center;gap:8px;color:var(--t3);font-size:10px;margin-bottom:8px;cursor:pointer">
 <input type="checkbox" ${q.save?"checked":""} onchange="S.clientQuote.save=this.checked"> Запомнить цену в карточке</label>
 <div style="display:flex;gap:8px">

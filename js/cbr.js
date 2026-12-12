@@ -11,19 +11,20 @@ const RATES_TTL=6e5; // 10 минут — как s-maxage у серверной 
 function todayStr(){const d=new Date();const p=n=>String(n).padStart(2,"0");return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())}
 
 // Применить данные ЦБ к курсам; false — если в данных нет ни одной нашей валюты.
-// showDate (YYYY-MM-DD) — дата, которую ПОКАЗЫВАЕМ: сегодня для авто либо выбранная.
-// ЦБ не публикует курс по выходным, но пятничный курс ДЕЙСТВУЕТ в сб/вс — поэтому на
-// выходных показываем «на сегодня» с пятничными цифрами (это и есть актуальный курс дня).
+function manualRate(c,value){
+S.rates[c]=value;S.rateSources??={};S.rateSources[c]="Вручную";S.cbrInfo="Курс "+c+" изменён вручную";renderCbrInfo();saveDraft()}
 function applyCbrData(data,showDate){
+const actual=String(data.Date||"").slice(0,10);
+const origin=validDay(actual)?"ЦБ · "+actual:"ЦБ · дата не указана";
+S.rateSources??={};
 let n=0;
 Object.keys(CUR).forEach(c=>{const code=CUR[c].cbr;if(!code)return;
 const v=data.Valute&&data.Valute[code];if(!v||!v.Value)return;
 const perUnit=v.Value/(v.Nominal||1); // ЦБ котирует вону за 1000, иену за 100
 // 6 знаков: достаточно точности для валют с курсом <1 (вона ~0.0473)
-S.rates[c]=String(Math.round(perUnit*1e6)/1e6);n++});
+S.rates[c]=String(Math.round(perUnit*1e6)/1e6);S.rateSources[c]=origin;n++});
 if(!n)return false;
-const lbl=new Date((showDate||todayStr())+"T12:00:00");
-S.cbrInfo=`✓ Курс ЦБ на ${lbl.toLocaleDateString("ru-RU")}`;
+S.cbrInfo=origin+(showDate&&actual!==showDate?" · запрошено "+showDate:"");
 // S.cbrDate НЕ трогаем: им управляет пользователь (пусто = сегодня/авто). Иначе авто-фетч
 // «залипал» бы на дате публикации (пт) и в след. рабочий день не обновлялся бы.
 saveDraft();render();offerRecalc();return true}
@@ -40,8 +41,9 @@ try{
 let date=null;
 if(S.cbrDate){const[y,m,d]=S.cbrDate.split("-").map(Number);date=new Date(Date.UTC(y,m-1,d))}
 let data=null,tries=0;
+const deadline=Date.now()+12000;
 // до 14 дней отката — покрывает новогодний разрыв архива (~11 дней)
-while(tries<14){
+while(tries<14&&Date.now()<deadline&&navigator.onLine!==false){
 const url=date?cbrUrl(date.getUTCFullYear(),date.getUTCMonth()+1,date.getUTCDate()):cbrUrl();
 let d2=null;
 // 404 архива отдаётся без CORS-заголовков — fetch кидает исключение, ловим и откатываемся.
@@ -99,6 +101,8 @@ const e=parseFloat(d&&d.eur);
 return{usd:v,eur:e>0?e:0,src:d.src||"Камкомбанк (продажа)"}}
 
 function applyMarket(d){
+S.rateSources??={};S.rateSources.USD="Рынок · "+new Date(d.ts||Date.now()).toLocaleString("ru-RU");
+if(d.eur>0)S.rateSources.EUR=S.rateSources.USD;
 S.rates.USD=String(Math.round(d.usd*1e4)/1e4);
 if(d.eur>0)S.rates.EUR=String(Math.round(d.eur*1e4)/1e4); // евро тоже рыночный (продажа); если нет — не трогаем
 S.cbrDate=""; // рыночный курс — только текущий момент
@@ -130,6 +134,7 @@ const d=await r.json();const v=parseFloat(d&&d.usdt);
 if(!(v>0))throw new Error("нет курса USDT");
 return{usdt:v,src:d.src||"ABCEX (USDT/₽)",tradeAt:d.tradeAt||null,ts:d.ts||Date.now()}}
 function applyUsdt(d){
+S.rateSources??={};S.rateSources.USD="USDT · "+new Date(d.tradeAt||d.ts||Date.now()).toLocaleString("ru-RU");
 S.rates.USD=String(Math.round(d.usdt*1e4)/1e4); // курс USDT → в поле USD (как просил)
 S.cbrDate="";
 const t=new Date(d.ts||Date.now()).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit"});

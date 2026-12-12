@@ -1,15 +1,27 @@
 // ===== CALC =====
-function digit(d){vibrate(8);if(S.display==="0"&&d!==".")S.display=d;else if(d==="."&&S.display.includes("."))return;else S.display+=d;rDisp()}
+function pasteMoney(){
+const v=window.prompt("Вставьте сумму, например 150 000,50");
+if(v==null)return;
+if(!(money(v)>0)){alert(MONEY_HINT);return}
+S.display=String(money(v));rDisp()}
+function displayAmount(){
+const [whole,fraction]=S.display.split(".");
+return fmt(Number(whole))+(fraction==null?"":","+fraction)}
+function digit(d){
+vibrate(8);
+if(d==="."&&S.display.includes("."))return;
+const s=S.display==="0"&&d!=="."?String(d):S.display+d;
+if(!/^\d{1,13}(?:\.\d{0,2})?$/.test(s)||Number(s)>1e12){showToast(MONEY_HINT);return}
+S.display=s;rDisp()}
 function clr(){vibrate(8);S.display="0";rDisp()}
 function bsp(){vibrate(8);S.display=S.display.length<=1?"0":S.display.slice(0,-1);rDisp()}
-function tri(n){vibrate(8);if(S.display!=="0"){S.display+=n;rDisp()}}
-function curClick(cid){vibrate(14);const a=parseNum(S.display)||0;if(a<=0)return;
-// без курса позицию не добавляем — иначе она молча станет 0 ₽ (актуально после «✕ очистить»)
+function tri(n){if(S.display!=="0")digit(n)}
+function curClick(cid){vibrate(14);const a=money(S.display);if(!(a>0)){alert(MONEY_HINT);return}
 if(cid!=="RUB"&&!(parseNum(S.rates[cid])>0)){alert("Введите курс "+cid+"/₽ — он зафиксируется за позицией");return}
 const cat=CATS[S.curCat];
 // фиксируем курс на момент добавления позиции (каноничный, с точкой)
 const rate=cid==="RUB"?"":numStr(S.rates[cid]);
-S.entries.push({category:cat.id,label:cat.label,icon:cat.icon,amount:a,currency:cid,rate:rate});
+S.entries.push({category:cat.id,label:cat.label,icon:cat.icon,amount:a,currency:cid,rate,source:rateSource(cid)});
 S.display="0";if(S.curCat<CATS.length-1)S.curCat++;
 S.showReceipt=false;S.receiptImage=null;saveDraft();render()}
 function delEntry(i){const removed=S.entries[i];S.entries.splice(i,1);
@@ -19,16 +31,17 @@ S.entries.splice(Math.min(i,S.entries.length),0,removed);S.editingEntry=null;sav
 function startEdit(i){const e=S.entries[i];S.editingEntry=i;S.editValue=String(e.amount);S.editCurr=e.currency;
 S.editRate=e.rate||(e.currency==="RUB"?"":S.rates[e.currency]||"");render()}
 function cancelEdit(){S.editingEntry=null;render()}
-function saveEdit(i){const v=parseNum(S.editValue)||0;if(v<=0){alert("Введите сумму");return}
+function saveEdit(i){const v=money(S.editValue)||0;if(v<=0){alert(MONEY_HINT);return}
 // не-RUB без курса не сохраняем — иначе позиция молча станет 0 ₽ (как и при добавлении через curClick)
-if(S.editCurr!=="RUB"&&!(parseNum(S.editRate||S.rates[S.editCurr])>0)){alert("Введите курс "+S.editCurr+"/₽ — иначе позиция будет 0 ₽");return}
+if(S.editCurr!=="RUB"&&!(parseNum(S.editRate)>0)){alert("Введите курс "+S.editCurr+"/₽ — иначе позиция будет 0 ₽");return}
+if(S.entries[i].currency!==S.editCurr||numStr(S.entries[i].rate)!==numStr(S.editRate))S.entries[i].source=S.editCurr==="RUB"?"":"Вручную";
 S.entries[i].amount=v;S.entries[i].currency=S.editCurr;
-S.entries[i].rate=S.editCurr==="RUB"?"":numStr(S.editRate||S.rates[S.editCurr]||"");
+S.entries[i].rate=S.editCurr==="RUB"?"":numStr(S.editRate||"");
 S.editingEntry=null;S.showReceipt=false;S.receiptImage=null;saveDraft();render()}
 function printR(){S.showReceipt=true;S.receiptImage=null;render();
 setTimeout(()=>document.getElementById("receipt-section")?.scrollIntoView({behavior:"smooth"}),100)}
-function rDisp(){const el=document.getElementById("calc-display");if(!el)return render();
-const l=S.display.length;el.style.fontSize=(l>12?24:l>8?30:36)+"px";el.textContent=fmt(parseNum(S.display||"0")||0)}
+function rDisp(){saveDraft();const el=document.getElementById("calc-display");if(!el)return render();
+const l=S.display.length;el.style.fontSize=(l>12?24:l>8?30:36)+"px";el.textContent=displayAmount()}
 function rProfit(){const t=totR(S.entries,S.rates);
 const el=document.getElementById("pr-results");if(el)el.innerHTML=prHTML(pCalc(t))}
 // живое обновление открытого HTML-чека (меняешь цену/наценку — чек пересчитывается сразу)
@@ -39,13 +52,14 @@ if(el&&S.showReceipt&&S.entries.length)el.outerHTML=receiptHTML()}
 // пересчитываются СРАЗУ, без кнопки «→ В ПРОДАЖУ»; убрал % — вернулись к «—».
 // Кнопка «→ В ПРОДАЖУ» по-прежнему фиксирует расчётную цену в поле (для сохранения в продажу).
 function pCalc(cost){
-const rawSell=parseRub(S.sellPrice)||0; // целые единицы цены («500,000»=500000, не 500)
+const manual=!!String(S.sellPrice??"").trim(),rawSell=money(S.sellPrice)||0;
+const invalid=manual&&!(rawSell>0);
 // цена введена в валюте, но курса этой валюты нет → toR даст 0 и цена молча потеряется. Флажок для UI.
 const noRate=rawSell>0&&S.sellCurrency!=="RUB"&&!(parseNum(S.rates[S.sellCurrency])>0);
 let sell=toR(rawSell,S.sellCurrency,S.rates),byMarkup=false;
-if(!(sell>0)){const p=tgtPct();if(p!=null&&cost>0){sell=cost*(1+p/100);byMarkup=true}}
+if(!manual){const p=tgtPct();if(p!=null&&cost>0){sell=cost*(1+p/100);byMarkup=true}}
 const pr=sell-cost;
-return{cost,sell,profit:pr,markup:cost>0?(pr/cost)*100:0,margin:sell>0?(pr/sell)*100:0,byMarkup,noRate}}
+return{cost,sell,profit:pr,markup:cost>0?(pr/cost)*100:0,margin:sell>0?(pr/sell)*100:0,byMarkup,noRate,invalid}}
 
 // ===== ОБРАТНЫЙ КАЛЬКУЛЯТОР: цена продажи под целевую наценку =====
 function tgtPct(){const p=parseNum(S.targetMarkup);return isFinite(p)&&p>-100?p:null}
@@ -70,7 +84,7 @@ let price=v;
 if(S.sellCurrency!=="RUB"){const r=parseNum(S.rates[S.sellCurrency]);
 if(!(r>0)){alert("Нет курса "+S.sellCurrency+" — введите курс или выберите ₽");return}
 price=v/r}
-S.sellPrice=String(Math.round(price));saveDraft();render()}
+S.sellPrice=String(roundPrice(price));saveDraft();render()}
 
 // Очистить значения курсов активных валют и дату ЦБ (позиции не трогаем — у них курс зафиксирован)
 // Курс в «Текущих курсах» поменяли, а уже добавленные позиции держат свой зафиксированный курс —
@@ -87,10 +101,10 @@ const sig=ch.map(x=>x.c+":"+x.olds.join(",")+">"+x.nr).join("|");
 if(sig===_recalcSkip)return; // на этот же курс уже ответили «оставить» — не переспрашиваем
 const txt=ch.map(x=>(sym[x.c]||x.c)+" "+x.olds.map(o=>fmtRate(Number(o))).join(" / ")+" → "+fmtRate(Number(x.nr))).join(", ");
 showConfirm("Курс изменился: "+txt+". Пересчитать уже добавленные позиции по новому курсу? «Оставить» — позиции останутся по прежнему курсу, новый будет только у следующих.",
-()=>{ch.forEach(x=>{S.entries.forEach(e=>{if(e.currency===x.c)e.rate=x.nr})});
+()=>{ch.forEach(x=>{S.entries.forEach(e=>{if(e.currency===x.c){e.rate=x.nr;e.source=rateSource(x.c)}})});
 _recalcSkip="";S.showReceipt=false;S.receiptImage=null;saveDraft();render()},
 ()=>{_recalcSkip=sig},{yes:"ПЕРЕСЧИТАТЬ",no:"ОСТАВИТЬ",yesClass:"btn-green"})}
-function clearRates(){S.activeCur.forEach(c=>S.rates[c]="");
+function clearRates(){S.rateSources={};S.activeCur.forEach(c=>S.rates[c]="");
 S.cbrDate="";S.cbrInfo="";saveDraft();render()}
 
 // выбор цвета кузова/салона в калькуляторе (свотч или палитра); "" — сброс. После выбора пикер сворачиваем.
@@ -115,8 +129,14 @@ saveDraft();render()})})}
 
 // Включение/выключение валюты в настройках
 
+function chooseSaleCurrency(c){
+if(c===S.sellCurrency)return;
+const apply=()=>{S.sellCurrency=c;saveDraft();render()};
+if(!String(S.sellPrice).trim())return apply();
+showConfirm("Оставить число "+S.sellPrice+" и заменить "+S.sellCurrency+" на "+c+" без пересчёта?",apply,null,{yes:"СМЕНИТЬ ВАЛЮТУ",yesClass:"btn-green"})}
 function togCur(c){const i=S.activeCur.indexOf(c);
-if(i>=0){if(S.activeCur.length<=1){alert("Оставьте хотя бы одну валюту");return}
+if(i>=0){if(S.sellCurrency===c&&String(S.sellPrice).trim()){alert("Цена продажи указана в "+c+". Сначала измените или очистите цену.");return}
+if(S.activeCur.length<=1){alert("Оставьте хотя бы одну валюту");return}
 S.activeCur.splice(i,1);if(S.sellCurrency===c)S.sellCurrency="RUB"}
 else{S.activeCur.push(c);S.activeCur=Object.keys(CUR).filter(k=>S.activeCur.includes(k))}
 saveDraft();render()}
@@ -124,7 +144,7 @@ saveDraft();render()}
 function prHTML(pd){const hs=pd.sell>0,ip=pd.profit>=0,c=!hs?"ntl":ip?"pos":"neg",
 bw=!hs?0:Math.min(Math.abs(pd.markup),100),bc=!hs?"#333":ip?"var(--pos)":"var(--neg)";
 const mk=pd.cost>0?marketRates():null; // справочный эквивалент по рыночному курсу банка
-return`${pd.noRate?`<div style="color:var(--warn);font-size:10px;text-align:right;margin-bottom:4px">⚠ Нет курса ${esc(S.sellCurrency)} — цена продажи не учтена. Задайте курс в «Текущие курсы валют».</div>`:""}
+return`${pd.invalid?`<div role="alert" style="color:var(--warn)">${MONEY_HINT}</div>`:""}${pd.noRate?`<div style="color:var(--warn);font-size:10px;text-align:right;margin-bottom:4px">⚠ Нет курса ${esc(S.sellCurrency)} — цена продажи не учтена. Задайте курс в «Текущие курсы валют».</div>`:""}
 <div class="pr-row"><span class="pr-lbl">Себестоимость</span><span class="pr-val ntl">${fmt(pd.cost)} ₽</span></div>
 ${mk?`<div style="text-align:right;color:var(--t4);font-size:9px;margin-top:-4px">≈ ${fmt(pd.cost/mk.usd)} $${mk.eur?` · ${fmt(pd.cost/mk.eur)} €`:""} по рынку</div>`:""}
 <div class="pr-row"><span class="pr-lbl">${pd.byMarkup?"Цена по наценке "+esc(S.targetMarkup)+"%":"Цена продажи"}</span><span class="pr-val ${c}">${hs?fmt(pd.sell)+" ₽":"—"}</span></div>
@@ -170,7 +190,7 @@ ${S.showCarInfo?`<div class="coll-body">
 ${S.showSettings?`<div class="coll-body">
 <div class="rates-row" style="flex-wrap:wrap">
 ${S.activeCur.map(c=>`<div style="flex:1 1 40%;min-width:120px"><label class="rate-label ${curInfo(c).cls}">${curInfo(c).symbol} ${c} / ₽</label>
-<input type="text" inputmode="decimal" maxlength="16" class="rate-input ${curInfo(c).cls}" value="${esc(S.rates[c]||"")}" oninput="S.rates['${c}']=this.value;saveDraft()" onchange="render();offerRecalc()"></div>`).join("")}
+<input type="text" inputmode="decimal" maxlength="16" class="rate-input ${curInfo(c).cls}" value="${esc(S.rates[c]||"")}" oninput="manualRate('${c}',this.value)" onchange="render();offerRecalc()"></div>`).join("")}
 </div>
 <div class="cur-chips">
 ${Object.keys(CUR).filter(c=>c!=="RUB").map(c=>`<div class="cur-chip ${S.activeCur.includes(c)?"active":""}" onclick="togCur('${c}')">${CUR[c].symbol} ${c} · ${CUR[c].label}</div>`).join("")}</div>
@@ -185,7 +205,7 @@ ${Object.keys(CUR).filter(c=>c!=="RUB").map(c=>`<div class="cur-chip ${S.activeC
 <div class="categories">${CATS.map((c,i)=>`<div class="cat-btn ${S.curCat===i?"active":""}" onclick="S.curCat=${i};saveDraft();render()">${c.icon} ${c.label}</div>`).join("")}</div>
 <div class="calc-body"><div class="display-box">
 <div class="display-cat">${CATS[S.curCat].icon} ${CATS[S.curCat].label}</div>
-<div class="display-num" id="calc-display" style="font-size:${fs}px">${fmt(parseNum(S.display||"0")||0)}</div></div>
+<div class="display-num" id="calc-display" style="font-size:${fs}px">${displayAmount()}</div></div>
 <div class="numpad">
 ${[7,8,9].map(d=>`<div class="btn-calc" onclick="digit('${d}')">${d}</div>`).join("")}
 <div class="btn-calc back" onclick="bsp()">⌫</div>
@@ -194,7 +214,9 @@ ${[4,5,6].map(d=>`<div class="btn-calc" onclick="digit('${d}')">${d}</div>`).joi
 ${[1,2,3].map(d=>`<div class="btn-calc" onclick="digit('${d}')">${d}</div>`).join("")}
 <div class="btn-calc" onclick="digit('0')">0</div>
 <div class="btn-calc triple" onclick="tri('000')">000</div>
-<div class="btn-calc triple" onclick="tri('00')">00</div></div>
+<div class="btn-calc triple" onclick="tri('00')">00</div>
+<div class="btn-calc" onclick="digit('.')">,</div>
+<div class="btn-calc" onclick="pasteMoney()" title="Вставить сумму">↳</div></div>
 <div class="currency-row">
 ${[...S.activeCur,"RUB"].map(c=>`<div class="btn-currency ${CUR[c].cls}" onclick="curClick('${c}')">${CUR[c].symbol} ${CUR[c].label}</div>`).join("")}</div></div>`;
 
@@ -217,19 +239,19 @@ ${S.editCurr!=="RUB"?`<label class="edit-lbl">КУРС ${curInfo(S.editCurr).sym
 }else{
 const r=entryRate(e,S.rates);
 h+=`<div class="entry-row"><div style="flex:1"><div class="entry-label">${esc(e.icon)} ${esc(e.label)}</div>
-${e.currency!=="RUB"?`<div class="entry-rate">курс ${r?fmtRate(r):"⚠ нет курса"} ₽</div>`:""}</div>
+${e.currency!=="RUB"?`<div class="entry-rate">курс ${r?fmtRate(r):"⚠ нет курса"} ₽${e.source?" · "+esc(e.source):""}</div>`:""}</div>
 <div style="text-align:right;display:flex;align-items:center;gap:4px"><div>
 <div class="entry-amount ${cm.cls}">${esc(fmt(e.amount))} ${cm.symbol}</div>
 ${e.currency!=="RUB"?`<div class="entry-rub">≈ ${fmt(entryRub(e,S.rates))} ₽</div>`:""}</div>
 <div class="entry-act edit" onclick="startEdit(${i})">✎</div>
 <div class="entry-act del" onclick="delEntry(${i})">✕</div></div></div>`}});
 h+=`<div style="padding:0 12px 8px;display:flex;gap:8px">
-<div class="btn-action btn-yellow" style="flex:1;margin:0" onclick="printR()">🧾 ЧЕК</div>
+<div class="btn-action btn-yellow" style="flex:1;margin:0" onclick="printR()">ВНУТРЕННИЙ ЧЕК</div>
 <div class="btn-action btn-red" style="flex:1;margin:0" title="Стереть название, позиции и цену продажи (курсы останутся)" onclick="clearCalc()">🗑 ОЧИСТИТЬ</div></div>
 <div style="padding:0 12px 12px;display:flex;gap:6px">
 <div class="btn-action btn-blue" style="flex:1;margin:0" title="Сохранить как прикидку — не склад, не считается в заморожено" onclick="addEstimate()">📝 ПРИКИДКА</div>
 <div class="btn-action btn-yellow" style="flex:1;margin:0" title="Купил, машина едет — раздел «В пути» с еженедельным напоминанием" onclick="addTransit()">🚚 В ПУТИ</div>
-<div class="btn-action btn-green" style="flex:1;margin:0" onclick="addToWH()">🏭 СКЛАД</div></div></div>`;
+<div class="btn-action btn-green" style="flex:1;margin:0" onclick="addToWH()">НА СКЛАД</div></div></div>`;
 
 h+=`<div class="profit-box"><div class="coll-header" onclick="S.showProfit=!S.showProfit;render()">
 <span>📊 Расчёт прибыли</span><span class="coll-arrow" style="transform:rotate(${S.showProfit?180:0}deg)">▾</span></div>
@@ -237,7 +259,7 @@ ${S.showProfit?`<div class="profit-body">
 <div class="profit-input-group"><label>💰 Продажа</label>
 <input type="text" inputmode="decimal" maxlength="16" class="profit-input" placeholder="0" value="${esc(S.sellPrice)}" oninput="S.sellPrice=this.value;saveDraft();rProfit();rReceipt()"></div>
 <div class="profit-curr-row">
-${[...new Set(["RUB",...S.activeCur,S.sellCurrency])].map(c=>`<div class="pcb ${S.sellCurrency===c?"a-"+curInfo(c).cls:""}" onclick="S.sellCurrency='${esc(c)}';saveDraft();render()">${curInfo(c).symbol} ${esc(c)}</div>`).join("")}</div>
+${[...new Set(["RUB",...S.activeCur,S.sellCurrency])].map(c=>`<div class="pcb ${S.sellCurrency===c?"a-"+curInfo(c).cls:""}" onclick="chooseSaleCurrency('${esc(c)}')">${curInfo(c).symbol} ${esc(c)}</div>`).join("")}</div>
 <div class="target-row">
 <label class="target-lbl">🎯 Наценка</label>
 <input type="text" inputmode="decimal" maxlength="8" class="profit-input target-inp" placeholder="%" value="${esc(S.targetMarkup)}" oninput="S.targetMarkup=this.value;saveDraft();rTarget();rProfit();rReceipt()">

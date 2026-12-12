@@ -1,5 +1,5 @@
 function statsHTML(){
-const sld=S.warehouse.filter(c=>c.status==="sold"&&c.sellDate);
+const sld=S.warehouse.filter(c=>priced(c)&&c.status==="sold"&&c.sellDate);
 let h=`<div class="section-divider stats" id="stats-section"><span>📈 Статистика</span></div>`;
 if(!sld.length)return h+`<div class="empty-state"><div class="em-icon">📈</div><div class="em-text">Появится после первых продаж</div></div>`;
 const tp=sld.reduce((s,c)=>s+carProfit(c),0);

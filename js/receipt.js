@@ -24,7 +24,7 @@ h+=`<div class="r-dash"></div><div class="r-footer">СПАСИБО ЗА РАСЧ
 <svg class="torn-edge" width="100%" height="16" viewBox="0 0 380 16" preserveAspectRatio="none">
 <path d="${Array.from({length:38},(_,i)=>`${i===0?"M":"L"}${i*10},${i%2===0?0:12}`).join(" ")} L380,0 L380,16 L0,16 Z" fill="#fef9e7"/></svg>
 <div class="btn-save" onclick="saveCalcReceipt()">⬇️ СКАЧАТЬ ЧЕК</div>
-<div class="btn-save btn-share" onclick="shareCalcReceipt()">📤 ПОДЕЛИТЬСЯ ЧЕКОМ</div>
+<div class="btn-save btn-share" onclick="shareCalcReceipt()">📤 ПОДЕЛИТЬСЯ ВНУТРЕННИМ ЧЕКОМ</div>
 ${S.receiptImage?`<div class="saved-preview" id="saved-img"><p>✅ ЗАЖМИТЕ КАРТИНКУ ДЛЯ СОХРАНЕНИЯ</p><img src="${S.receiptImage}" alt="Чек"></div>`:""}</div>`;
 return h}
 
@@ -106,7 +106,7 @@ const pd=pCalc(totR(S.entries,S.rates));
 return drawReceiptPNG({name:S.carName.trim(),rates:S.rates,entries:S.entries,
 specs:carSpecsStr(S.carInfo),trim:S.carInfo.trim,vin:S.carInfo.vin,
 bodyColor:S.carInfo.body,interColor:S.carInfo.inter,
-sell:pd.sell>0?(pd.byMarkup?{price:String(Math.round(pd.sell)),currency:"RUB",rates:S.rates,byMarkup:true}
+sell:pd.sell>0?(pd.byMarkup?{price:String(roundPrice(pd.sell)),currency:"RUB",rates:S.rates,byMarkup:true}
 :{price:String(parseRub(S.sellPrice)||0),currency:S.sellCurrency,rates:S.rates}):null})}
 function buildCarReceiptPNG(car){
 const ci=car.info||{};
@@ -137,7 +137,8 @@ function saveCalcReceipt(){
 const du=buildCalcReceiptPNG();
 S.receiptImage=du;downloadPNG(du,S.carName.trim());render();
 setTimeout(()=>document.getElementById("saved-img")?.scrollIntoView({behavior:"smooth"}),100)}
-function shareCalcReceipt(){shareReceipt(buildCalcReceiptPNG(),S.carName.trim())}
+function shareCalcReceipt(){
+showConfirm("Внутренний чек содержит расходы, прибыль и данные автомобиля. Для покупателя используйте «Чек клиенту» в карточке. Поделиться внутренним чеком?",()=>shareReceipt(buildCalcReceiptPNG(),S.carName.trim()))}
 
 function carReceipt(id){
 const car=S.warehouse.find(c=>c.id===id);if(!car)return;
@@ -178,7 +179,7 @@ for(let x=6;x<W;x+=12){cx.beginPath();cx.arc(x,tH,3,0,Math.PI*2);cx.fillStyle="#
 return cv.toDataURL("image/png")}
 function carClientShare(id){
 const car=S.warehouse.find(c=>c.id===id);if(!car)return;
-const price=Math.round(car.status==="sold"?carSellRub(car):(parseNum(car.askPrice)||0));
+const price=roundPrice(car.status==="sold"?carSellRub(car):(parseNum(car.askPrice)||0));
 // нет цены (продажа без курса / сток без цены) — не шлём пустой чек «по запросу» и не пишем историю
 if(!(price>0)){alert("Нет цены для чека — проверьте цену/курс продажи или задайте цену клиенту");return}
 const du=drawClientReceiptPNG(car);

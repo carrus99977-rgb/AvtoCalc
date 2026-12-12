@@ -5,13 +5,15 @@ function csvEsc(v){v=String(v==null?"":v);
 // но не трогаем легитимные отрицательные числа из csvNum ("-123,45")
 if(/^[=@\t\r]/.test(v)||(/^[+-]/.test(v)&&!/^-?\d+(,\d+)?$/.test(v)))v="'"+v;
 return /[";\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}
-function csvNum(n){return String(Math.round(n*100)/100).replace(".",",")}
+function csvRate(n){return String(n).replace(".",",")}
+function csvNum(n){return String(roundPrice(n)).replace(".",",")}
 
 function exportCSV(){
+if(S.warehouse.some(c=>!priced(c))){alert("Есть карточки без цены или курса. Проверьте их перед выгрузкой. Резервный JSON доступен.");return}
 if(!S.warehouse.length){alert("Склад пуст — нечего экспортировать");return}
 const rows=[];
 rows.push(["СВОДКА ПО МАШИНАМ"]);
-rows.push(["Название","VIN","Дата добавления","Статус","Себестоимость ₽","Дата продажи","Цена продажи ₽","Прибыль ₽","Наценка %","Маржа %","Дней на складе"]);
+rows.push(["Название","VIN","Дата добавления","Статус","Себестоимость ₽","Дата продажи","Цена продажи ₽","Прибыль ₽","Наценка %","Маржа %","Дней на складе","Сумма продажи","Валюта продажи","Курс продажи","Цена клиенту ₽","План","Валюта плана","Курс плана"]);
 S.warehouse.forEach(car=>{
 const cost=carCost(car),sold=car.status==="sold";
 const sellR=sold?carSellRub(car):0,pr=sellR-cost;
@@ -19,16 +21,18 @@ rows.push([car.name,(car.info&&car.info.vin)||"",dShort(car.date),sold?"Прод
 sold&&car.sellDate?dShort(car.sellDate):"",
 sold?csvNum(sellR):"",sold?csvNum(pr):"",
 sold&&cost>0?csvNum(pr/cost*100):"",sold&&sellR>0?csvNum(pr/sellR*100):"",
-sold?(car.sellDate?String(daysBetween(car.date,car.sellDate)):""):(car.status==="stock"?String(daysBetween(car.date,new Date())):"")])});
+sold?(car.sellDate?String(daysBetween(car.date,car.sellDate)):""):(car.status==="stock"?String(daysBetween(car.date,new Date())):""),
+sold?csvNum(Number(car.sellPrice)):"",sold?car.sellCurrency:"",sold&&car.sellCurrency!=="RUB"?csvRate(carSellRate(car)):"",
+car.askPrice?csvNum(Number(car.askPrice)):"",car.quote?csvNum(car.quote.amount):"",car.quote?.currency||"",car.quote?csvRate(car.quote.rate):""]) });
 rows.push([]);
 rows.push(["ДЕТАЛИЗАЦИЯ РАСХОДОВ"]);
-rows.push(["Машина","Статус","Категория","Валюта","Сумма","Курс ₽","Сумма ₽"]);
+rows.push(["Машина","Статус","Категория","Валюта","Сумма","Курс ₽","Сумма ₽","Источник"]);
 S.warehouse.forEach(car=>{
 const cr=carRates(car),st=car.status==="sold"?"Продано":car.status==="estimate"?"Прикидка":car.status==="transit"?"В пути":"Склад";
 car.entries.forEach(e=>{const r=entryRate(e,cr);
 rows.push([car.name,st,e.label,e.currency,csvNum(e.amount),
-e.currency==="RUB"?"":(r?csvNum(r):"⚠ нет курса"),
-(e.currency==="RUB"||r)?csvNum(entryRub(e,cr)):"⚠ нет курса"])})});
+e.currency==="RUB"?"":(r?csvRate(r):"⚠ нет курса"),
+(e.currency==="RUB"||r)?csvNum(entryRub(e,cr)):"⚠ нет курса",e.source||""])})});
 const csv="\uFEFF"+rows.map(r=>r.map(csvEsc).join(";")).join("\r\n");
 const blob=new Blob([csv],{type:"text/csv;charset=utf-8"});
 const a=document.createElement("a");a.href=URL.createObjectURL(blob);
@@ -42,19 +46,17 @@ setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 // поправить цену каждой машине отдельно, часть оставить «по запросу». Себестоимость и
 // прибыль в текст не попадают никогда — только название и цена для клиента.
 function openListBuilder(){
-const stk=sortStock(S.warehouse.filter(c=>c.status==="stock")); // тот же порядок, что на экране
+const stk=sortStock(S.warehouse.filter(c=>c.status==="stock"&&whMatch(c)&&priced(c))); // тот же порядок, что на экране
 if(!stk.length){alert("На складе нет машин");return}
 S.rateApply=null; // не держим две панели открытыми одновременно
-S.listBuilder={pct:"",add:"",save:true,
+S.listBuilder={pct:"",add:"",
 items:stk.map(c=>{const ap=parseNum(c.askPrice);
 // off — машина скрыта из списка этой отправки (галочка снята); каждая новая отправка начинается со всеми
-return{id:c.id,name:c.name,cost:carCost(c),price:ap>0?String(ap):"",onRequest:!(ap>0),off:false}})};
+return{id:c.id,version:c.updatedAt,name:c.name,cost:carCost(c),price:ap>0?String(ap):"",onRequest:!(ap>0),off:false}})};
 render();
 setTimeout(()=>document.getElementById("list-builder")?.scrollIntoView({behavior:"smooth",block:"start"}),100)}
 function closeListBuilder(){S.listBuilder=null;render()}
-// лояльный разбор полей наценки: терпит «15%», «+200 000», «200000₽» — лишние символы отбрасываем
-// (строгий parseNum такие значения честно бракует, но здесь пользователь вводит «как привык»)
-function lbNum(v){return parseNum(String(v==null?"":v).replace(/[^\d.,\-]/g,""))}
+function lbNum(v){return parseNum(String(v??"").trim().replace(/^\+/,"").replace(/%$/,""))}
 // наценка ко всем машинам с ценой: себестоимость × (1+%) + добавка, округление до 10 тыс ₽.
 // достаточно ЛЮБОГО одного поля: только %, только ₽ сверху — или оба сразу
 function lbApply(){const lb=S.listBuilder;if(!lb)return;
@@ -75,7 +77,7 @@ const inc=lb.items.filter(it=>!it.off); // в список идут только
 if(!inc.length){alert("Отметьте хотя бы одну машину для списка");return}
 let t="🚗 МАШИНЫ В НАЛИЧИИ ("+new Date().toLocaleDateString("ru-RU")+"):\n";
 for(const it of inc){
-const p=parseRub(it.price); // целые рубли («500,000»=500000)
+const p=parseRub(it.price);
 if(!it.onRequest&&!(p>0)){alert("У «"+it.name+"» нет цены — введите или поставьте ПО ЗАПРОСУ");return}
 t+="• "+it.name+(it.onRequest?" — цена по запросу":" — "+fmt(p)+" ₽")+"\n";
 // характеристики из карточки (если заполнены): год · объём · цвет кузова/салона · комплектация
@@ -87,17 +89,30 @@ if(ci.inter){const cl=colorLabel(ci.inter);if(cl&&cl[0]!=="#")d.push("салон
 if(ci.trim)d.push(ci.trim);
 if(d.length)t+="   "+d.join(" · ")+"\n"}}
 t=t.trim();
-if(lb.save){ // запомнить цены в карточках: «цена для клиента» и чек 👤 покажут те же цифры.
-// скрытые машины не трогаем — их цена в карточке остаётся как была
-inc.forEach(it=>{const car=S.warehouse.find(c=>c.id===it.id);if(!car)return;
-const p=parseRub(it.price);const np=it.onRequest?"":(p>0?String(p):"");
-if((car.askPrice||"")!==np){car.askPrice=np;touch(car);cloudUpsert(car)}});
-saveWH()}
-S.listBuilder=null;render();
 if(navigator.share){
-navigator.share({text:t}).catch(err=>{if(!err||err.name!=="AbortError")copyStockList(t)});
+navigator.share({text:t}).then(()=>{if(S.listBuilder===lb)closeListBuilder()})
+.catch(err=>{if(err?.name!=="AbortError"&&!screenLocked()&&S.listBuilder===lb)copyStockList(t)});
 return}
 copyStockList(t)}
+// Отправка и копирование никогда не меняют сохранённые цены.
+function saveListPrices(){
+const lb=S.listBuilder;if(!lb)return;
+const changes=[];
+for(const it of lb.items){
+if(it.off||it.onRequest)continue;
+const car=S.warehouse.find(c=>c.id===it.id);
+if(!car||car.status!=="stock"||it.version!==car.updatedAt){alert("Склад изменился. Откройте список заново.");return}
+if(!(money(it.price)>0)){alert(MONEY_HINT);return}
+const price=String(money(it.price));
+if(price!==car.askPrice)changes.push({car,price,it})}
+if(!changes.length){showToast("Нет новых цен");return}
+showConfirm("Сохранить новые цены в карточках ("+changes.length+")? Позиции по запросу не изменятся.",()=>{
+if(S.listBuilder!==lb||changes.some(x=>x.car.updatedAt!==x.it.version||!S.warehouse.includes(x.car)))return;
+for(const {car,price,it} of changes){
+addHist(car,"edited","Цена клиенту "+(car.askPrice||"—")+" → "+price+" ₽");
+car.askPrice=price;car.quote=null;touch(car);it.version=car.updatedAt;cloudUpsert(car)}
+if(saveWH())showToast("Цены сохранены");
+render()})}
 function listBuilderHTML(){
 const lb=S.listBuilder;if(!lb)return"";
 let h=`<div class="coll-box" id="list-builder"><div class="coll-header" style="cursor:default"><span>📤 Список клиентам — цены</span></div>
@@ -121,8 +136,7 @@ ${it.onRequest?`<div class="edit-field" style="color:var(--t3);font-size:11px;pa
 <input type="text" inputmode="decimal" maxlength="16" class="edit-input" placeholder="0" value="${esc(it.price)}" oninput="lbPrice(${i},this.value)"></div>`}
 <div class="pcb ${it.onRequest?"a-rub":""}" style="flex:0 0 auto" onclick="lbToggle(${i})">ПО ЗАПРОСУ</div>
 </div>`}</div>`});
-h+=`<label style="display:flex;align-items:center;gap:8px;color:var(--t3);font-size:10px;margin:8px 0;cursor:pointer">
-<input type="checkbox" ${lb.save?"checked":""} onchange="S.listBuilder.save=this.checked"> Запомнить цены в карточках (чек клиенту покажет те же)</label>
+h+=`<div class="backup-btn" onclick="saveListPrices()">СОХРАНИТЬ ЦЕНЫ В КАРТОЧКАХ</div>
 <div style="display:flex;gap:8px">
 <div class="btn-action btn-green" style="flex:1;margin:0" onclick="lbSend()">📤 ОТПРАВИТЬ (${lb.items.filter(it=>!it.off).length} из ${lb.items.length})</div>
 <div class="btn-action btn-outline" style="flex:0 0 auto;margin:0;padding:10px 16px" onclick="closeListBuilder()">✕</div></div>
