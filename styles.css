@@ -707,3 +707,13 @@ input[data-money]{font-variant-numeric:tabular-nums;letter-spacing:0;text-align:
   .offer-send button{font-size:13px;padding:8px 10px}
   .offer-archive,.offer-modes button{font-size:13px}
 }
+
+.copy-status{border-top:1px solid var(--line);margin:14px 0;padding-top:12px}
+.copy-times{color:var(--t3);font-size:11px;margin-bottom:8px}
+.copy-line{display:flex;align-items:baseline;gap:12px;justify-content:space-between;font-size:12px;padding:5px 0;color:var(--t2)}
+.copy-line strong{text-align:right;font-size:12px;font-weight:600;line-height:1.45;font-variant-numeric:tabular-nums}
+.copy-line.ok strong{color:var(--ok2)}
+.copy-line.wait strong,.copy-status p{color:var(--t3)}
+.copy-line.bad strong,.sync-head #copy-warning{color:var(--warn)}
+.copy-status p{font-size:11px;margin:6px 0}
+.sync-head #copy-warning:not([hidden]){text-decoration:underline;text-underline-offset:3px}

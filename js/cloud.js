@@ -76,7 +76,7 @@ function activity(){
 function lockScreen(message="Заблокировано. Войдите для продолжения.",persist=true){
   if(!CL.url&&!CL.owner)return;
   rateRevision++;S.cbrBusy=false;S.preferences=false;
-  CL.epoch++;CL.user=null;CL.verified=false;CL.email="";CL.synced=false;
+  copyInfo=null;copyRequest++;CL.epoch++;CL.user=null;CL.verified=false;CL.email="";CL.synced=false;
   lastActivity=0;clearTimeout(idleTimer);
   S.confirmAction=null;S.toast=null;S.carReceipts={};S.showReceipt=false;S.clientQuote=null;S.rateApply=null;
   if(persist)try{localStorage.removeItem("autoCalc_active")}catch(_){}
@@ -370,6 +370,7 @@ async function fullSync(){
     CL.syncing=false;
     if(active()){
       if(CL.conflicts.size)S.preferences=true;
+      if(CL.synced)checkCopies(true);
       // Не сбрасывать фокус во время набора.
       if(!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)||CL.conflicts.size)render();
       else document.activeElement.addEventListener("blur",()=>setTimeout(()=>{if(!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName))render()},100),{once:true});
@@ -416,11 +417,75 @@ function conflictHTML(){
     <button class="backup-btn" onclick="resolveVersion('${esc(id)}',false)">Принять облачную</button></div></div>`).join("")
 }
 window.addEventListener("online",()=>fullSync());
-window.addEventListener("offline",()=>{if(CL.user)setStatus("Нет сети · данные на устройстве")});
+window.addEventListener("offline",()=>{if(CL.user){setStatus("Нет сети · данные на устройстве");drawCopyStatus()}});
 window.addEventListener("storage",e=>{
   if(CL.user&&((e.key==="autoCalc_active"&&!e.newValue)||(e.key==="autoCalc_owner"&&e.newValue!==CL.owner)))
     lockScreen("Сессия изменена на другом экране.",false);
 });
+
+// Последнее подтверждение от каждого получателя. В браузере не храним ключи Google или данные копий.
+let copyInfo=null,copyRequest=0;
+function copyRows(d){
+  const now=Date.parse(d?.now), age=t=>(now-Date.parse(t))/60000;
+  const valid=t=>Number.isFinite(age(t))&&age(t)>=-1;
+  const date=t=>new Date(t).toLocaleString("ru-RU",{timeZone:"Europe/Moscow",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
+  const out=[],add=(label,value,level="ok")=>out.push({label,value,level});
+  if(!Number.isFinite(now)){add("Статус копий","Не удалось проверить","bad");return out}
+  const sheets="Google Sheets";
+  if(!d.connected)add(sheets,"Нет подключения","bad");
+  else if(d.ok===false)add(sheets,"Ошибка выгрузки","bad");
+  else if(!valid(d.verified)||!valid(d.written))add(sheets,"Ждём первую сверку","wait");
+  else if(age(d.verified)>20)add(sheets,"Нет связи с "+date(d.verified),"bad");
+  else if(!valid(d.exported)||age(d.exported)>1560)add(sheets,"Проверьте журнал выгрузки","bad");
+  else if(d.pending)add(sheets,"Есть изменения в очереди","wait");
+  else add(sheets,"Сверено "+date(d.verified));
+  const day=d.snapshot+"T00:10:00Z";
+  if(!valid(day)||age(day)>26*60)add("Снимок базы","Нет свежего снимка","bad");
+  else add("Снимок базы",String(d.snapshot).split("-").reverse().join("."));
+  if(!d.configured)add("Архив на Диске","Не подключён","wait");
+  else if(!valid(d.backup))add("Архив на Диске","Ещё не подтверждён","bad");
+  else if(age(d.backup)>28*60)add("Архив на Диске","Устарел · "+date(d.backup),"bad");
+  else add("Архив на Диске",date(d.backup));
+  return out
+}
+function copyState(){
+  if(!CL.user||screenLocked())return [];
+  if(!navigator.onLine)return [{label:"Статус копий",value:"Нет сети",level:"wait"}];
+  if(!copyInfo||copyInfo.user!==CL.user.id||copyInfo.epoch!==CL.epoch)return [{label:"Статус копий",value:"Проверяем…",level:"wait"}];
+  if(Date.now()-copyInfo.time>12*60000)return [{label:"Статус копий",value:"Сведения устарели",level:"bad"}];
+  return copyRows(copyInfo.data)
+}
+function copyAlert(){
+  return copyState().some(x=>x.level==="bad")?"Проверить копии":""
+}
+function copyHTML(){
+  const rows=copyState();
+  if(!rows.length)return "";
+  return '<div class="copy-times">Резервные копии · МСК</div>'+
+    rows.map(r=>'<div class="copy-line '+r.level+'"><span>'+esc(r.label)+'</span><strong>'+esc(r.value)+'</strong></div>').join("")+
+    (!CL.synced||CL.queue.length||CL.conflicts.size?'<p>Изменения на устройстве ещё не подтверждены облаком.</p>':'')
+}
+function drawCopyStatus(){
+  if(!CL.user||screenLocked())return;
+  const panel=document.getElementById("copy-status"),warning=document.getElementById("copy-warning");
+  if(panel)panel.innerHTML=copyHTML();
+  if(warning){warning.textContent=copyAlert();warning.hidden=!warning.textContent}
+}
+async function checkCopies(force=false){
+  if(!CL.user||screenLocked()||document.hidden||typeof CL.sb?.rpc!=="function")return;
+  if(!navigator.onLine){drawCopyStatus();return}
+  const epoch=CL.epoch,user=CL.user.id,sb=CL.sb;
+  if(!force&&copyInfo?.user===user&&copyInfo.epoch===epoch&&Date.now()-copyInfo.time<60000)return;
+  const request=++copyRequest;
+  let data=null,timer;
+  try{
+    const reply=await Promise.race([sb.rpc("avtocalc_copy_status"),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("timeout")),12000)})]);
+    if(!reply.error&&reply.data)data=reply.data
+  }catch{}finally{clearTimeout(timer)}
+  if(request!==copyRequest||sb!==CL.sb||epoch!==CL.epoch||CL.user?.id!==user||screenLocked())return;
+  copyInfo={epoch,user,data,time:Date.now()};drawCopyStatus()
+}
+window.setInterval?.(()=>checkCopies(),5*60*1000);
 function cloudBoxHTML(){
 const configured=!!(CL.url&&CL.key);
 let inner="";
@@ -450,6 +515,7 @@ inner=`<div style="display:flex;justify-content:space-between;align-items:center
 <div><div style="color:var(--ok2);font-size:11px;font-weight:600">✓ ${esc((CL.user.email||""))}</div>
 <div style="color:var(--t4);font-size:9px;margin-top:2px" id="cloud-status">${esc(CL.status)}</div></div>
 <div class="backup-btn" style="flex:0 0 auto;padding:8px 12px" onclick="cloudLogout()">ВЫЙТИ</div></div>
+<div id="copy-status" class="copy-status" role="status">${copyHTML()}</div>
 ${conflictHTML()}<div class="backup-btn" onclick="fullSync()">🔄 СИНХРОНИЗИРОВАТЬ СЕЙЧАС</div>`;
 }
 return `<div class="coll-box"><div class="coll-header" style="cursor:default"><span>☁️ Облако ${CL.user?"— подключено":configured?"— войди":"— не настроено"}</span></div>

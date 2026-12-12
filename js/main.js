@@ -8,6 +8,7 @@ if(screenLocked()){
 }
 const bar=CL.user?`<div class="sync-head">
 <button id="sync-head" onclick="togglePreferences(true)">${esc(CL.status)}</button>
+<button id="copy-warning" onclick="togglePreferences(true)" ${copyAlert()?"":"hidden"}>${esc(copyAlert())}</button>
 <button onclick="lockScreen()">Заблокировать</button></div>`:"";
 app.innerHTML=bar+calcHTML()+inventoryHTML()+statsHTML();
 for(const el of app.querySelectorAll?.('div[onclick],span[onclick]')||[]){
@@ -32,6 +33,7 @@ for(const event of ["pointerdown","keydown","input","touchstart"])window.addEven
 function onVisibility(){
   document.body.classList.toggle("private-screen",!!(CL.url&&document.hidden));
   if(!document.hidden&&CL.user&&Date.now()-lastActivity>=IDLE_MS)lockScreen();
+  else if(!document.hidden)checkCopies();
 }
 window.addEventListener("pageshow",onVisibility);
 window.addEventListener("pagehide",()=>{if(CL.user)lockScreen()});

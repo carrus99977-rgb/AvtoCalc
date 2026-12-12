@@ -522,7 +522,7 @@ if(!sld.length)return `<div class="empty-state"><div class="em-icon">📊</div><
 return sld.map(c=>carCardHTML(c)).join("")}
 function togglePreferences(open=!S.preferences){
   S.preferences=open;render();
-  if(open)jumpTo("preferences")
+  if(open){jumpTo("preferences");checkCopies(true)}
 }
 function settingsHTML(){
   if(!S.preferences)return "";
