@@ -93,7 +93,7 @@ function avCheck_(s,plan) {
   })});
 }
 function avDraw_(s,rows,draft,oldSize){
-  var width=[16,232,114,142,134,122,127,116,122,116,108], ink='#192B33',accent='#176B60',muted='#506570', pale='#E7F1EF', red='#A23E36';
+  var width=[10,212,88,132,111,108,112,96,101,99,96], ink='#192B33',accent='#176B60',muted='#506570', pale='#E7F1EF', red='#A23E36';
   var n=rows.length, h=Math.max(1,oldSize);
   if(s.getMaxRows()<h+7)s.insertRowsAfter(s.getMaxRows(),h+7-s.getMaxRows());
   s.setHiddenGridlines(true).setTabColor(draft?'#9B8252':accent);
@@ -108,7 +108,7 @@ function avDraw_(s,rows,draft,oldSize){
   s.getRange('G2:K2').merge().setValue('Состав себестоимости   /   ₽').setHorizontalAlignment('center');
   s.getRange('B3:K4').setBackground('#F0F4F4').setFontColor(muted);
   s.getRange('B3').setValue(s.getName()).setFontWeight('bold');
-  s.getRange('B4').setValue(draft?'Плановые суммы':'Вложено в машины');
+  s.getRange('B4').setValue(draft?'Плановые суммы':'На складе и в пути');
   s.getRange('C3:F3').merge().setValue(draft?'Прикидок  '+n:
     ['Склад','В пути','Продано'].map(function(stage){return stage+'  '+rows.filter(function(row){return row[1]===stage}).length}).join('      '));
   s.getRange('C4:D4').merge().setFontWeight('bold').setFontColor(accent).setHorizontalAlignment('left').setNumberFormat('#,##0.00" ₽"');
@@ -117,9 +117,9 @@ function avDraw_(s,rows,draft,oldSize){
   else if(!draft&&priced.length)sumCell.setFormula('=SUMIF(C7:C'+(6+n)+';"<>Продано";D7:D'+(6+n)+')');
   else if(!draft)sumCell.setValue(0);
   else sumCell.setValue('Вне итогов склада');
-  s.getRange('E4:F4').merge().setValue('Изменено  '+Utilities.formatDate(new Date(),'Europe/Moscow','dd.MM  HH:mm')+' МСК').setHorizontalAlignment('right');
+  s.getRange('E4:F4').merge().setValue('Изменено  '+Utilities.formatDate(new Date(),'Europe/Moscow','dd.MM  HH:mm')+' МСК').setHorizontalAlignment('center');
   s.getRange('G3:K3').merge().setValue(draft?'Расходы по введённым курсам':'Продано — фактические цена и прибыль');
-  s.getRange('G4:K4').merge().setValue('Для остальных машин — плановые цена и прибыль');
+  s.getRange('G4:K4').merge().setValue(draft?'Плановая прибыль появится после ввода цены':'До продажи — плановые цена и прибыль');
   s.getRange('B6:K6').setValues([['Автомобиль','Статус','Себестоимость','Цена','Прибыль','Закупка','Логистика','Таможня','Утильсбор','Прочие']])
     .setBackground('#DCE6E8').setFontColor(ink).setFontWeight('bold');
   s.getRange('D6:F6').setBackground('#C9E3DF');s.getRange('D6:K6').setHorizontalAlignment('right');

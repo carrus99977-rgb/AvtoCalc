@@ -334,6 +334,29 @@ for(let k=0;k<729;k++){
 }
 console.log("Сметы · 729 наборов валют, копейки, закрытые поля, сравнение версий, перезагрузка, архив и резервная копия проверены");
 
+// Отдельный профиль и демонстрационный архив того же формата, что у ежедневной копии.
+clean();
+const backupCase={version:2,day:todayStr(),exported:new Date().toISOString(),
+  removed:[{id:"gone",deletedAt:new Date().toISOString()}],changes:[{car_id:"gone",op:"UPDATE"}],
+  warehouse:Array.from({length:35},(_,i)=>({...structuredClone(copy),id:"archive"+i,
+    status:i<4?"stock":i<7?"transit":i<12?"sold":"estimate",
+    sellPrice:i>=7&&i<12?"16000000":"",sellCurrency:"RUB",sellDate:i>=7&&i<12?copy.date:null}))};
+const restoreDemo=()=>{
+  const body=JSON.stringify(backupCase);
+  callbacks.change({target:{files:[{size:body.length,body}]}});
+  assert(S.confirmAction);confirmYes();S.warehouse=[];loadAll();
+  assert.equal(S.warehouse.length,35);assert(!S.warehouse.some(c=>c.id==="gone"));
+  for(const [stage,n] of Object.entries({stock:4,transit:3,sold:5,estimate:23}))
+    assert.equal(S.warehouse.filter(c=>c.status===stage).length,n);
+  for(const restored of S.warehouse){
+    assert.equal(carCost(restored),carCost(copy));
+    assert.equal(JSON.stringify(restored.offers[0]),firstSnapshot);
+    assert.equal(restored.history.length,copy.history.length);
+  }
+};
+restoreDemo();restoreDemo();
+console.log("Копия Диска · 35 демонстрационных карточек, сметы, история, исключение удалённых и повторный импорт — OK");
+
 // Тестовый транспорт. Нет сети, рабочих адресов, паролей или ключей.
 clean();S.rates.USD="90";S.display="100000";curClick("USD");S.sellPrice="15000000";addToWH();
 car=S.warehouse[0];const id=car.id;car.updatedAt="2026-01-01T09:00:00.000Z";
