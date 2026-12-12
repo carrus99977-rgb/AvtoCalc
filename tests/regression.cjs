@@ -1,5 +1,5 @@
 const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');
-const files='core cbr cloud calc warehouse vin charts stats offers receipt export main'.split(' ');
+const files='core cbr cloud calc warehouse impact vin charts stats offers receipt export main'.split(' ');
 // Изолированный браузерный контекст. Все операции ввода-вывода моделируются в памяти.
 let store=new Map(), rendered={}, alerts=[], drawn=[], requests=[], downloads=[], callbacks={};
 const ctx=new Proxy({measureText:s=>({width:String(s).length*6}),fillText:s=>drawn.push(s)},{get:(obj,x)=>obj[x]||(()=>{})});
@@ -163,6 +163,91 @@ console.log("Импорт, повтор VIN, прикидки, клиентск�
   lbInclude(0,false);assert(!clientListText(S.listBuilder));delete navigator.share;
   console.log("Пробелы при наборе и вставке, курсор, дробная часть, влияние курса, предпросмотр списка и цены проверены")
 }
+
+// Склад и путь. Один вариант курса, две разные базы сравнения, никаких записей.
+{
+  clean();
+  const testCar=(id,status,entries,askPrice,usd="")=>normalizeCar({id,name:"Авто "+id,status,askPrice,
+    date:"2025-11-03T12:00:00Z",rates:{USD:usd},entries:entries.map(([currency,amount,rate])=>({currency,amount,rate}))});
+  const first=testCar("one","stock",[["USD",100000,90]],9500000);
+  const two=testCar("two","transit",[["USD",10000,89],["USD",5000,91],["EUR",3000,100],["RUB",600000]],3000000,90);
+  const three=testCar("three","stock",[["RUB",1000000]],1200000);
+  const four=testCar("four","transit",[["EUR",100,110]],"");
+  S.warehouse=[first,two,three,four,testCar("skip","stock",[["USD",500]],40000),
+    testCar("estimate","estimate",[["USD",500,90]],70000),testCar("sold","sold",[["USD",90000,90]],9800000)];
+  saveWH();const original=JSON.stringify(S.warehouse),snapshot=store.get("autoCalc_wh"),operations=CL.queue.length;
+  assert(transitHTML().includes("Влияние курса"));
+  openRateApply("stock");S.rateApply.rates={USD:"100",EUR:"110"};rRateApplyPv("USD");
+  let d=impactData();assert.equal(d.count,4);assert.equal(d.skipped,1);
+  assert.equal(d.current/100,12256000);assert.equal(d.next/100,13441000);
+  assert.equal((d.next-d.current)/100,1185000);
+  const text=html=>html.replaceAll("\\u00a0"," ");
+  let panel=text(rateApplyHTML("stock"));
+  assert(panel.includes("Курсы оплат")&&panel.includes("+1 185 000 ₽")&&panel.includes("В пути · 2"));
+  assert(!panel.includes("Авто skip")&&!panel.includes("Авто estimate")&&!panel.includes("Авто sold"));
+  const one=impactResult(first,100);assert.equal(one.profit,-5000);assert.equal(one.rubProfit,500000);
+  assert(text(impactProfitHTML(one)).includes("-5 000 $"));
+  assert.equal(impactResult(two,100).capital,25000);assert.equal(impactResult(two,100).profit,5000);
+  assert.equal(impactResult(three,100).profit,null);assert.equal(impactResult(four,100).profit,null);
+  assert(impactDetails(three,impactResult(three,100)).includes("open"));
+  impactBase("three","80,00");assert.equal(impactResult(three,100).profit,-500);
+  assert(text(rendered["impact-profit-three"].innerHTML).includes("≈ -500 $"));
+  impactBase("two","0");assert.equal(impactResult(two,100).profit,null);
+  impactBase("two","100");assert.equal(impactResult(two,100).profit,6000);
+  assert.equal(impactData().current,d.current);
+  S.rateApply.rates.EUR="";rRateApplyPv("EUR");assert.equal(impactData().next/100,13411000);
+  S.rateApply.rates.USD="1,2,";rRateApplyPv("USD");assert(rendered["impact-summary"].innerHTML.includes("Проверьте курс USD"));
+  assert(!rendered["ra-cost-one"].innerHTML.includes("10 000 000"));
+  S.rateApply.rates.USD="";rRateApplyPv("USD");assert.equal(impactData().next,d.current);
+  assert(rendered["impact-profit-one"].innerHTML.includes("Укажите новый курс"));
+  S.rateApply.rates.USD="95";rRateApplyPv("USD");assert.equal(impactResult(first,95).profit,0);
+  raApply();assert.equal(JSON.stringify(S.warehouse),original);assert.equal(store.get("autoCalc_wh"),snapshot);
+  assert.equal(CL.queue.length,operations);closeRateApply();
+  S.whSearch="three";openRateApply("stock");
+  assert.equal(impactData().count,1);assert.equal(impactResult(three,100).profit,null);
+  assert(rateApplyHTML("stock").includes("По результатам поиска"));
+  closeRateApply();S.whSearch="two";openRateApply("stock");assert.equal(impactData().count,1);
+  impactBase("two","103");toggleImpact("transit");
+  assert(transitHTML().includes("impact-summary")&&!whHTML().includes("impact-summary"));
+  assert.equal(impactResult(two,100).raw,"103");
+  two.status="sold";assert.equal(impactData().count,0);
+  closeRateApply();S.whSearch="";S.warehouse=[testCar("a","transit",[["EUR",1,10.125]],""),
+    testCar("b","stock",[["EUR",1,10.125]],"")];
+  S.rateSources={USD:"USDT · тест"};openRateApply("stock");assert.equal(S.rateApply.rates.USD,"");
+  S.rateApply.rates.EUR="10,135";d=impactData();assert.equal(d.current,2026);assert.equal(d.next,2028);
+  assert(text(impactSummary(d)).includes("+0,02 ₽"));
+  const m={usd:99,eur:121,ts:Date.now()};setPanelRates(S.rateApply,m);assert.equal(raPr().USD,99);
+  assert(rateApplyHTML("stock").includes("МСК"));closeRateApply();
+  // Шесть статей, независимая валюта и курс платежа. Проводим контроль в целых единицах.
+  for(let i=0;i<729;i++){
+    let before=0,next=0,basisRub=0;
+    const entries=units.map((amount,j)=>{
+      const k=Math.floor(i/3**j)%3,paid=[90+j,110+j,1][k];
+      before+=amount*paid;next+=amount*[100,120,1][k];
+      basisRub+=amount*(k===0?80:paid);
+      return [ccy[k],amount,paid]
+    });
+    const check=testCar("matrix",i%2?"stock":"transit",entries,17000000,80);
+    S.warehouse=[check];S.rateApply={scope:"stock",bases:new Map(),rates:{USD:"100",EUR:"120"}};
+    const totals=impactData();assert.equal(totals.current,100*before);assert.equal(totals.next,100*next);
+    assert.equal(impactResult(check,100).profit,roundPrice(170000-basisRub/80))
+  }
+  closeRateApply();
+  const savedFetch=fetch;let send;
+  fetch=()=>new Promise(resolve=>{send=resolve});
+  openRateApply("transit");raRefresh();S.rateApply.rates.USD="96,5";rRateApplyPv("USD");
+  send({ok:true,headers:{get:()=>null},json:async()=>({usd:101,eur:130,ts:Date.now()})});
+  await new Promise(resolve=>delay(resolve,1));assert.equal(raPr().USD,96.5);
+  assert(!rendered["ra-refresh"].disabled);closeRateApply();
+  openRateApply("stock");assert.equal(raPr().USD,101);raRefresh();
+  send({ok:true,headers:{get:()=>null},json:async()=>({usd:102,ts:Date.now()})});
+  await new Promise(resolve=>delay(resolve,1));assert.equal(raPr().USD,102);
+  assert.equal(panelSource(S.rateApply,"EUR"),"Прошлый курс");
+  closeRateApply();fetch=savedFetch;_mkCache=null;
+  console.log("Сценарии · 729 наборов валют склада и пути, ручной ввод во время обновления и частичный ответ банка — OK")
+  console.log("Влияние курса · склад и путь, рублёвая прибыль при убытке в USD, разные оплаты, курс вложения, фильтры, округление и неизменность карточек — OK")
+}
+
 
 // Оба документа на одной сделке. Вывод canvas записываем в массив, без отправки.
 clean();S.rates={USD:"90",EUR:"100"};S.carInfo.vin="EXAMPLE55555";
