@@ -229,6 +229,11 @@ body.light .wh-status.estimate{color:#1a5276}
 .edit-entry-title{color:var(--t2);font-size:11px;font-weight:600;margin-bottom:6px}
 .edit-fields{display:flex;gap:8px}
 .edit-field{flex:1}
+.ap-price{border:1px solid var(--br2);border-radius:10px;padding:12px;margin:0 0 12px}
+.ap-price .edit-lbl{color:var(--t0);font-size:14px;line-height:1.35;margin-bottom:7px}
+.ap-price #ap-price{font-size:16px;font-weight:600}
+.ap-price #ap-help{font-size:12px;line-height:1.45;color:var(--t2);margin-top:7px}
+.ap-price button{border:none;background:none;font:inherit;font-size:13px;font-weight:600;color:var(--blue,var(--t0));cursor:pointer;padding:9px 0 2px;text-decoration:underline;text-underline-offset:3px}
 .edit-input{width:100%;padding:8px 10px;background:var(--input);border:2px solid var(--br);border-radius:3px;font-size:15px;color:var(--t0);font-family:'JetBrains Mono',monospace;outline:none}
 .edit-input:focus{border-color:var(--gold)}
 .edit-cost-preview{background:var(--deep);border-radius:3px;padding:12px 14px;margin:10px 0;border:2px solid var(--br2);
