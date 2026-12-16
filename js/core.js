@@ -21,7 +21,7 @@ showReceipt:false,showSettings:false,preferences:false,sellPrice:"",sellCurrency
 warehouse:[],expandedCar:null,sellingCarId:null,whSearch:"",whSort:"new",histOpen:false,
 sellFormPrice:"",sellFormCurr:"RUB",sellFormRate:"",sellFormDate:"",sellEditMode:false,
 editingEntry:null,editValue:"",editCurr:"RUB",editRate:"",
-editingCarId:null,editCarEntries:null,bulkRates:{},editName:"",editDate:"",editAskPrice:"",editNote:"",editInfo:null,targetMarkup:"",
+editingCarId:null,editCarEntries:null,bulkRates:{},editName:"",editDate:"",editAskPrice:"",editAutopilotPrice:"",editAutopilotClear:false,editNote:"",editInfo:null,targetMarkup:"",
 cbrBusy:false,cbrDate:"",cbrInfo:"",
 toast:null,backupHidden:false,statScope:"all",chartCat:null,listBuilder:null,
 carReceipts:{},confirmAction:null,colorOpen:null,clientQuote:null,rateApply:null};
@@ -131,6 +131,15 @@ if(!/^\d+(?:[,.]\d{1,2})?$/.test(s))return NaN;
 const n=Number(s.replace(",","."));
 return n<=1e12?n:NaN}
 function parseRub(v){return money(v)}
+
+// null — ещё не управляли этой ценой. Пустая строка — явно «По запросу».
+// Неверная цена из архива не должна превращаться в команду на очистку.
+function autopilotRub(v){
+  if(typeof v!=="string"&&typeof v!=="number")return null;
+  if(typeof v==="string"&&!v.trim())return "";
+  const digits=amountRaw(v);
+  return /^\d{1,12}$/.test(digits)&&Number(digits)>0?String(Number(digits)):null
+}
 
 // Пробелы нужны только на экране. Не пропускаем ввод через Number, иначе
 // пропадут запятая в конце и ноль в «16 000 000,50». Неверный ввод не округляем.
@@ -361,6 +370,8 @@ sellRates,
 sellEurRate:String((sellRates&&sellRates.EUR)||""),
 sellUsdRate:String((sellRates&&sellRates.USD)||""),
 askPrice:(()=>{const ap=parseNum(c.askPrice);return ap>0?String(ap):""})(),
+autopilotPrice:autopilotRub(c.autopilotPrice),
+autopilotPriceAt:autopilotRub(c.autopilotPrice)!==null&&Number.isSafeInteger(c.autopilotPriceAt)&&c.autopilotPriceAt>0?c.autopilotPriceAt:null,
 note:typeof c.note==="string"?c.note.slice(0,500):"",
 // данные авто: VIN — внутренний (не для клиентского чека), остальное — клиентские характеристики
 info:normCarInfo(c.info),

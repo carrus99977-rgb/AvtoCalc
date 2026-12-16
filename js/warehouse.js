@@ -23,7 +23,7 @@ showConfirm("В базе уже есть автомобиль с этим VIN. �
 S.warehouse.unshift({id:uid(),name:S.carName.trim(),date:new Date().toISOString(),
 rates:cleanRates,eurRate:cleanRates.EUR||"",usdRate:cleanRates.USD||"",
 entries:JSON.parse(JSON.stringify(S.entries)),note:"",updatedAt:new Date().toISOString(),
-info:normCarInfo(S.carInfo),askPrice,quote,offers:[],
+info:normCarInfo(S.carInfo),askPrice,autopilotPrice:null,autopilotPriceAt:null,quote,offers:[],
 status,transitCheckAt:status==="transit"?new Date().toISOString():null,
 sellPrice:"",sellCurrency:"RUB",sellDate:null,sellRates:null,sellEurRate:"",sellUsdRate:"",history:[]});
 addHist(S.warehouse[0],"created",fmt(carCost(S.warehouse[0]))+" ₽"+(status==="estimate"?" · прикидка":status==="transit"?" · в пути":""));
@@ -377,6 +377,7 @@ return parts}
 function startCarEdit(id){S.carReceipts={};const car=S.warehouse.find(c=>c.id===id);if(!car)return;
 S.editingCarId=id;S.sellingCarId=null;S.sellEditMode=false;S.clientQuote=null;S.rateApply=null;S.listBuilder=null;S.expandedCar=id;
 S.editName=car.name;S.editDate=carDateInput(car);S.editAskPrice=car.askPrice||"";S.editNote=car.note||"";
+S.editAutopilotPrice=car.autopilotPrice||"";S.editAutopilotClear=false;
 S.editInfo=normCarInfo(car.info);S.bulkBefore=new Map();S.editStarted=car.updatedAt;
 const cr=carRates(car);
 S.editCarEntries=car.entries.map(e=>({...e,
@@ -397,6 +398,12 @@ function saveCarEdit(id){const car=S.warehouse.find(c=>c.id===id);if(!car||S.edi
 if(car.updatedAt!==S.editStarted){alert("Карточка обновлена на другом устройстве. Откройте её заново.");return}
 if(!validDay(S.editDate)||S.editDate>todayStr()||(car.sellDate&&S.editDate>isoToDateInput(car.sellDate))){alert("Проверьте дату покупки");return}
 if(String(S.editAskPrice).trim()&&!(money(S.editAskPrice)>0)){alert(MONEY_HINT);return}
+const canPrice=car.status==="stock"||car.status==="transit";
+const amount=canPrice?autopilotRub(S.editAutopilotPrice):null;
+if(canPrice&&amount===null){alert("Цена для АВТОПИЛОТА должна быть целой суммой в рублях от 1 до 999 999 999 999. Для цены по запросу очистите поле.");return}
+const oldPrice=car.autopilotPrice??null;
+const nextPrice=canPrice&&(amount||S.editAutopilotClear||oldPrice!==null)?amount:oldPrice;
+const priceChanged=nextPrice!==oldPrice;
 if(Object.values(S.bulkRates).some(v=>String(v).trim()&&!(inputRate(v)>0))){alert("Проверьте общий курс");return}
 if(!S.editCarEntries.length){alert("Добавьте расход");return}
 if(!String(S.editName||"").trim()){alert("Введите название авто");return}
@@ -411,7 +418,7 @@ const oldEntriesSnap=car.entries.map(e=>({label:e.label,category:e.category,amou
 rate:e.rate||(e.currency==="RUB"?"":(_ocr[e.currency]||""))}));
 const oldNameSnap=car.name;
 // сигнатура значимых полей (дата — на уровне дня): событие пишем, только если реально что-то изменилось
-const sig=c=>JSON.stringify({n:c.name||"",no:c.note||"",a:c.askPrice||"",d:carDateInput(c),e:c.entries,i:c.info||null});
+const sig=c=>JSON.stringify({n:c.name||"",no:c.note||"",a:c.askPrice||"",ap:c.autopilotPrice??null,d:carDateInput(c),e:c.entries,i:c.info||null});
 const before=sig(car);
 car.entries=S.editCarEntries.map(e=>{const{_new,...rest}=e;
 return{...rest,amount:money(e.amount),rate:e.currency==="RUB"?"":numStr(e.rate)}});
@@ -424,15 +431,18 @@ car.info=normCarInfo(S.editInfo);
 const ap=money(S.editAskPrice),ask=ap>0?String(ap):"";
 if(ask!==car.askPrice)car.quote=null;
 car.askPrice=ask;
+if(priceChanged){car.autopilotPrice=nextPrice;car.autopilotPriceAt=Date.now()}
 // пустую/битую дату не трогаем; иначе фиксируем полдень выбранного дня (без сдвига пояса)
 if(carDateInput(car)!==S.editDate){const d=new Date(S.editDate+"T12:00:00");if(!isNaN(d))car.date=d.toISOString()}
 if(sig(car)!==before){const newCost=carCost(car);const dCost=roundPrice(newCost-oldCost); // дельта на уровне ₽
 const parts=editDiffNote(oldEntriesSnap,car.entries); // что именно менялось (курсы из позиций, суммы)
 if(car.name!==oldNameSnap)parts.unshift("название");
+if(priceChanged)parts.unshift("АВТОПИЛОТ · "+(nextPrice?fmt(Number(nextPrice))+" ₽":"цена по запросу"));
 let det=parts.join(" · ");if(det.length>88)det=det.slice(0,87)+"…"; // оставляем место для итоговой суммы (лимит 120)
 addHist(car,"edited",(det?det+" · ":"")+fmt(newCost)+" ₽"+(dCost?" ("+(dCost>0?"+":"")+fmt(dCost)+")":""));}
 }))return;
-S.editingCarId=null;S.editCarEntries=null;render()}
+S.editingCarId=null;S.editCarEntries=null;render();
+if(priceChanged)sendAutopilotPrice(car)}
 function updEditEntry(i,field,val){if(!S.editCarEntries)return;S.editCarEntries[i][field]=val;
 if(field==="rate"){const e=S.editCarEntries[i];S.bulkBefore.delete(e);e.source="Вручную";syncBulkRates()}updEditCost()}
 function updEditCost(){if(!S.editCarEntries)return;
@@ -482,6 +492,47 @@ S.bulkBefore.delete(e);e.source=rateSource(cur);e.currency=cur;e.rate=cur==="RUB
 function setEditColor(field,hex){if(!S.editInfo)return;S.editInfo[field]=normColor(hex);S.colorOpen=null;render()}
 
 // ===== BACKUP =====
+function autopilotPriceEditor(car){
+ const hint=car.autopilotPrice==null?"Сохранить цену витрины":"По запросу";
+ return `<div class="ap-price">
+ <label class="edit-lbl" for="ap-price">Цена для АВТОПИЛОТА, ₽</label>
+ <input id="ap-price" class="edit-input" type="text" inputmode="numeric" data-money maxlength="24" aria-describedby="ap-help"
+ placeholder="${S.editAutopilotClear?"По запросу":hint}" value="${esc(amountText(S.editAutopilotPrice))}"
+ oninput="S.editAutopilotPrice=readAmount(this,event);S.editAutopilotClear=false">
+ <div id="ap-help">Для шоурума, подборок и статусов WhatsApp. При изменении цены сохраните файл в «Загрузки» на Mac.</div>
+ <button type="button" onclick="setAutopilotRequest()">По запросу</button></div>`
+}
+function setAutopilotRequest(){
+ const input=document.getElementById("ap-price");
+ S.editAutopilotPrice="";S.editAutopilotClear=true;
+ input.value="";input.placeholder="По запросу"
+}
+function autopilotVin(car){
+ return String(car.info?.vin||"").replace(/[\s-]/g,"").toUpperCase()
+}
+// Same two digests as the existing owner links. No raw IDs, VINs or accounting data.
+async function autopilotDigest(kind,value){
+ const text="["+JSON.stringify(kind)+", "+JSON.stringify(String(value))+"]";
+ const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text));
+ return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("")
+}
+async function sendAutopilotPrice(car){
+ const vin=autopilotVin(car),at=car.autopilotPriceAt,price=car.autopilotPrice;
+ if(!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)||!safeId(car.id)||!["stock","transit"].includes(car.status)||
+    S.warehouse.some(c=>c!==car&&(c.id===car.id||autopilotVin(c)===vin)&&c.status!=="estimate")){
+    showToast("Цена сохранена в AvtoCalc. Для автообновления нужен уникальный полный VIN и связь с витриной.");return
+ }
+ try{
+   const [source,vehicle]=await Promise.all([autopilotDigest("avto",car.id),autopilotDigest("vin",vin)]);
+   if(screenLocked()||!S.warehouse.includes(car)||at!==car.autopilotPriceAt||vin!==autopilotVin(car)||!["stock","transit"].includes(car.status))return;
+   const record={version:1,at,source,vehicle,price};
+   const href=URL.createObjectURL(new Blob([JSON.stringify(record)],{type:"application/json"}));
+   const a=document.createElement("a");a.href=href;a.download="Autopilot_price_"+at+".json";
+   document.body.appendChild(a);a.click();document.body.removeChild(a);
+   setTimeout(()=>URL.revokeObjectURL(href),15000);
+   showToast("Цена сохранена. Проверьте файл Autopilot_price в «Загрузках» на Mac.")
+ }catch(_){showToast("Цена сохранена в AvtoCalc. Для передачи в витрину используйте «Экспорт базы».")}
+}
 function exportData(){
 const data={version:2,exported:new Date().toISOString(),warehouse:S.warehouse};
 const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
@@ -669,6 +720,7 @@ h+=`<div class="wh-detail" onclick="event.stopPropagation()">
 <div class="edit-fields" style="margin-bottom:10px">
 <div class="edit-field"><label class="edit-lbl">ЦЕНА ДЛЯ КЛИЕНТА ₽ (для списка машин, не себестоимость)</label>
 <input type="text" inputmode="decimal" maxlength="32" class="edit-input" placeholder="не указана" aria-label="Цена для клиента, ₽" data-money value="${esc(amountText(S.editAskPrice))}" oninput="S.editAskPrice=readAmount(this,event)"></div></div>
+${car.status==="stock"||car.status==="transit"?autopilotPriceEditor(car):""}
 <div class="edit-fields" style="margin-bottom:10px">
 <div class="edit-field"><label class="edit-lbl">ЗАМЕТКА (контакты, детали — только для себя)</label>
 <textarea class="edit-input edit-area" rows="2" maxlength="500" placeholder="пусто" oninput="S.editNote=this.value">${esc(S.editNote)}</textarea></div></div>
@@ -737,6 +789,8 @@ if(car.quote)h+=`<div class="wh-detail-row"><span class="wh-detail-lbl">План
 if(car.status==="stock"&&parseNum(car.askPrice)>0&&!car.quote)h+=`<div class="wh-detail-row">
 <span class="wh-detail-lbl">💰 Цена для клиента</span>
 <span class="wh-detail-val">${fmt(parseNum(car.askPrice))} ₽</span></div>`;
+if(car.status==="stock"||car.status==="transit")h+=`<div class="wh-detail-row"><span class="wh-detail-lbl">Цена для АВТОПИЛОТА</span>
+<span class="wh-detail-val">${car.autopilotPrice==null?"Не задана":car.autopilotPrice?fmt(Number(car.autopilotPrice))+" ₽":"По запросу"}</span></div>`;
 const specs=carSpecsStr(car.info);
 if(specs||(car.info&&car.info.trim))h+=`<div class="wh-detail-row"><span class="wh-detail-lbl">🔧 Авто</span>
 <span class="wh-detail-val">${esc(specs)}${car.info.trim?(specs?" · ":"")+esc(car.info.trim):""}</span></div>`;

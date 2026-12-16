@@ -6,7 +6,7 @@ const ctx=new Proxy({measureText:s=>({width:String(s).length*6}),fillText:s=>dra
 const element=()=>({value:'',addEventListener:(k,fn)=>callbacks[k]=fn,scrollIntoView(){},click(){},getContext:()=>ctx,toDataURL:()=>'dummy',style:{}});
 const sandbox={atob,queueMicrotask,delay:setTimeout,FileReader:class{readAsText(f){this.onload({target:{result:f.body}})}},console,Blob,File,URL:{createObjectURL:blob=>{downloads.push(blob);return 'blob:demo'},revokeObjectURL(){}},structuredClone,document:{addEventListener(){},querySelector:()=>null,body:{classList:{toggle(){}},appendChild(){},removeChild(){}},createElement:element,getElementById:k=>rendered[k]??=element(),querySelectorAll:()=>[]},window:{addEventListener(){},scrollTo(){}},navigator:{onLine:false},localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},alert:s=>alerts.push(s),setTimeout:()=>0,clearTimeout(){},AbortSignal,fetch:async(url)=>{requests.push(url);throw Error('offline')},performance};
 vm.createContext(sandbox);for(let f of files)vm.runInContext(fs.readFileSync(__dirname+'/../js/'+f+'.js','utf8'),sandbox,{filename:f+'.js'});
-Object.assign(sandbox,{assert,alerts,drawn,requests,rendered,downloads,callbacks,store});
+Object.assign(sandbox,{assert,alerts,drawn,requests,rendered,downloads,callbacks,store,crypto:require("node:crypto").webcrypto,TextEncoder});
 vm.runInContext(`(async()=>{
 const reset=structuredClone(S), clean=()=>{S=structuredClone(reset);store.clear();alerts.length=0;S.carName="Тестовый автомобиль";S.rates={USD:"90.1234",EUR:"100.5678"}};
 const ccy=['USD','EUR','RUB'],units=[100000,2000,10000,15000,200,3000],rr=[901234,1005678,10000];
@@ -99,10 +99,32 @@ console.log("Импорт, повтор VIN, прикидки, клиентск�
  noSpace(()=>{retStock(key);confirmYes()});retStock(key);confirmYes();assert.equal(c.status,"stock");
  startCarEdit(key);updEditEntry(0,"amount","125000");noSpace(()=>saveCarEdit(key));
  assert.equal(S.editingCarId,key);saveCarEdit(key);assert.equal(carCost(c),11250000);
+ {
+  const quote=JSON.stringify(c.quote),invoice=c.askPrice,base=downloads.length;
+  startCarEdit(key);
+  assert(autopilotPriceEditor(c).includes("Цена для АВТОПИЛОТА"));
+  for(const bad of ["0","-12","1234567891234","2,30","1e6","24 55","$"]){
+   S.editAutopilotPrice=bad;saveCarEdit(key);assert.equal(S.editingCarId,key);
+   assert.equal(c.autopilotPrice,null)
+  }
+  S.editAutopilotPrice="24 200 000";noSpace(()=>saveCarEdit(key));
+  assert.equal(c.autopilotPrice,null);assert.equal(downloads.length,base);
+  saveCarEdit(key);assert.equal(c.autopilotPrice,"24200000");assert.equal(c.askPrice,invoice);
+  assert.equal(JSON.stringify(c.quote),quote);assert.equal(downloads.length,base);
+  assert.equal(normalizeCar(JSON.parse(store.get("autoCalc_wh"))[0]).autopilotPrice,"24200000");
+  const first=c.autopilotPriceAt;startCarEdit(key);saveCarEdit(key);
+  assert.equal(c.autopilotPriceAt,first);
+  startCarEdit(key);S.editAutopilotPrice="";saveCarEdit(key);
+  assert.equal(c.autopilotPrice,"");assert.equal(normalizeCar(c).autopilotPrice,"");
+  assert.equal(normalizeCar({...c,autopilotPrice:"bad"}).autopilotPrice,null);
+  assert.equal(normalizeCar({...c,autopilotPrice:undefined}).autopilotPrice,null);
+  assert.equal(c.askPrice,invoice);
+ }
  noSpace(()=>stockToTransit(key));stockToTransit(key);assert.equal(c.status,"transit");
  toastAction();assert.equal(c.status,"stock");
  openListBuilder();lbPrice(0,"13600000");S.listBuilder.items[0].onRequest=false;
  noSpace(()=>{saveListPrices();confirmYes()});saveListPrices();confirmYes();assert.equal(c.askPrice,"13600000");
+ assert.equal(c.autopilotPrice,"");
  stockToEstimate(key);openRateApply("estimate");S.rateApply.rates.USD="98";
  noSpace(()=>{raApply();confirmYes()});raApply();confirmYes();assert.equal(carCost(c),12250000);
  assert(!storageErrors.size);loadAll();assert.equal(carCost(S.warehouse[0]),12250000);
