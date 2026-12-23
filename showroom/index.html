@@ -1248,7 +1248,7 @@ function showroom(cars) {
     ${missingNotice()}
     <section class="showcase" aria-label="Карусель автомобилей" aria-roledescription="Карусель">
       <div class="scene ${total===2?'pair':''}" role="group" aria-label="Вид зала от входа">
-        <img class="scene-bg" alt="Визуализация выставочного зала" draggable="false" src="${assets.hall}">
+        <img class="scene-bg" crossorigin="anonymous" alt="Визуализация выставочного зала" draggable="false" src="${assets.hall}">
         ${brand('wall-sign')}
         <canvas id="floor" width="1672" height="941" aria-hidden="true"></canvas>
         ${total?[-1,0,1].map((pos,i)=>`<button class="bay bay-${i}" data-place="${pos}" hidden><span class="signboard"></span><span class="pin">${icon('plus')}</span></button>`).join(''):''}

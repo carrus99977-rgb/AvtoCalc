@@ -2,6 +2,9 @@
 const vm=require("node:vm"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
 const read=f=>fs.readFileSync(path.join(__dirname,"..",f),"utf8");
 const html=read("showroom/index.html");
+// The WebGL sign samples the remote room image for its reflections.
+const roomTag=html.match(/<img class="scene-bg"[^>]*>/)?.[0]||"";
+assert.match(roomTag,/\bcrossorigin="anonymous"[^>]*\bsrc=/i,"Load the hall as a CORS-enabled WebGL texture");
 assert(!/sellPrice|autopilotPrice|askPrice|\bentries\b\s*:|owner_id|source_hash|vin_hash|service_role|sb_secret_|\/Users\//.test(html));
 for(const s of html.matchAll(/<script>([\s\S]*?)<\/script>/g))new vm.Script(s[1]);
 const db=[{id:"one",model:"Example 1",linked:true,listed:true,revision:1},{id:"two",model:"Example 2",linked:false,manual_status:"В пути",listed:true,revision:2}];
