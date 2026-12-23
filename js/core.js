@@ -81,10 +81,10 @@ targetMarkup:S.targetMarkup,carInfo:S.carInfo}));return storageState("черно
 // При первом запуске (нет сохранённой темы) берём системную; ручной выбор приоритетнее
 S.theme="dark";
 try{const saved=localStorage.getItem("autoCalc_theme");
-S.theme=saved||(window.matchMedia&&window.matchMedia("(prefers-color-scheme: light)").matches?"light":"dark")}catch(e){}
+S.theme=saved||(window.matchMedia?.("(min-width: 960px)")?.matches?"light":"")||(window.matchMedia&&window.matchMedia("(prefers-color-scheme: light)").matches?"light":"dark")}catch(e){}
 function applyTheme(){document.body.classList.toggle("light",S.theme==="light");
 const mt=document.querySelector('meta[name="theme-color"]');
-if(mt)mt.setAttribute("content",S.theme==="light"?"#f1ede6":"#131110")}
+if(mt)mt.setAttribute("content",S.theme==="light"?"#f7f8f9":"#161819")}
 function toggleTheme(){S.theme=S.theme==="light"?"dark":"light";
 try{localStorage.setItem("autoCalc_theme",S.theme)}catch(e){}
 applyTheme();render()}

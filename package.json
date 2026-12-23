@@ -1,6 +1,6 @@
 {
   "name": "avtocalc",
   "private": true,
-  "scripts": { "test": "node tests/session.cjs && node tests/regression.cjs && node tests/cbr.cjs && node tests/google.cjs" },
+  "scripts": { "test": "node tests/session.cjs && node tests/regression.cjs && node tests/cbr.cjs && node tests/google.cjs && node tests/desktop.cjs" },
   "description": "Серверная функция api/market.js (Vercel) — без внешних зависимостей и ключей (курс обмена Камкомбанка, backbron.kamkombank.ru)"
 }

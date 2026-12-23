@@ -1,6 +1,6 @@
 // ===== ГРАФИКИ СТАТИСТИКИ (inline-SVG, без библиотек) =====
-const CHART_COLORS={car_price:"#5B8FF9",logistics:"#5AD8A6",customs:"#F6BD16",
-util_fee:"#E8684A",registration:"#9270CA",other:"#6DC8EC"};
+const CHART_COLORS={car_price:"var(--chart-purchase, #39454c)",logistics:"var(--chart-logistics, #147651)",customs:"var(--chart-customs, #869fae)",
+util_fee:"var(--chart-recycle, #c4a681)",registration:"var(--chart-registration, #897889)",other:"var(--chart-other, #9aa7a3)"};
 const MONTH_NAMES=["янв","фев","мар","апр","май","июн","июл","авг","сен","окт","ноя","дек"];
 const MONTH_FULL=["Январь","Февраль","Март","Апрель","Май","Июнь","Июль","Август","Сентябрь","Октябрь","Ноябрь","Декабрь"];
 
@@ -72,7 +72,7 @@ return `<div class="coll-box"><div class="coll-header" style="cursor:default"><s
 <div class="scope-hint">${isAll?"нажми на месяц, чтобы смотреть его":"показан "+scopeShort()}</div></div>
 <svg viewBox="0 0 ${W} ${chartH+top+22}" style="width:100%;display:block">
 <defs>
-<linearGradient id="barG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2ecc71"/><stop offset="1" stop-color="#1e8449"/></linearGradient>
+<linearGradient id="barG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#338869"/><stop offset="1" stop-color="var(--chart-logistics, #147651)"/></linearGradient>
 <linearGradient id="barR" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c0392b"/><stop offset="1" stop-color="#e74c3c"/></linearGradient>
 </defs>
 <line x1="0" y1="${zeroY.toFixed(1)}" x2="${W}" y2="${zeroY.toFixed(1)}" stroke="var(--br2)" stroke-width="1"/>
@@ -138,4 +138,4 @@ return `<div class="coll-box">${head}
 
 // --- сборка и частичная перерисовка ---
 function chartsInnerHTML(){_monthsCache=null;return monthsChartHTML()+donutChartHTML()+carsChartHTML()}
-function rCharts(){if(screenLocked())return;const el=document.getElementById("stats-all");if(el)el.outerHTML=statsHTML()}
+function rCharts(){if(screenLocked())return;if(typeof Desk!=='undefined'&&Desk.active()){render();return}const el=document.getElementById("stats-all");if(el)el.outerHTML=statsHTML()}

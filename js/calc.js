@@ -177,7 +177,7 @@ function prHTML(pd){
 function headerHTML(){
   return `<header class="mast">
     <a class="wordmark" href="#app" aria-label="AvtoCalc">
-      <svg viewBox="0 0 36 28" aria-hidden="true"><path d="M3 23a15 15 0 1 1 30 0M18 19l9-10" stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none"/><circle cx="18" cy="19" r="3" fill="currentColor"/></svg>
+      <svg class="logo" width="36" height="36" viewBox="0 0 40 40" fill="currentColor" aria-hidden="true"><path d="M1 33 17 5h6L7 33zm10 0 4-7h11l-6-10 4-7 15 24h-8l-1-2H19l-1 2z"/></svg>
       Avto<span>Calc</span></a>
     <nav><button onclick="jumpTo('inventory')">Склад</button>
     <button onclick="jumpTo('sold-section')">Проданные</button>
@@ -224,7 +224,7 @@ function pricingHTML(t){
     </div></div></section>`
 }
 
-function calcHTML(){
+function calcHTML(rows=""){
   const t=totR(S.entries,S.rates);
   const keys=["7","8","9","back","4","5","6","clear","1","2","3","paste","000","0",".","00"];
   const special={
@@ -264,8 +264,8 @@ function calcHTML(){
 <input type="text" maxlength="80" class="edit-input" placeholder="Premium, панорама, HUD" value="${esc(S.carInfo.trim)}" oninput="S.carInfo.trim=this.value;saveDraft();rReceipt()"></div></div>
 <div class="rate-hint">Эти данные попадут в чек для клиента (кроме VIN — он только для внутренних задач). «🔎 ПО VIN» заполняет пустые поля из базы NHTSA; заполненное вручную не трогает.</div>
 </div>`:""}</div>
-    ${ratePanel()}
-    <section class="calc-body">
+    ${rows||ratePanel()}
+    ${rows?"":`<section class="calc-body">
     <div class="categories">${CATS.map((c,i)=>`<button class="cat-btn ${S.curCat===i?"active":""}" aria-pressed="${S.curCat===i}" onclick="S.curCat=${i};saveDraft();render()">${["Закупка","Логистика","Таможня","Утильсбор","ЭПТС","Прочие"][i]}</button>`).join("")}</div>
     <div class="display-box">
       <div class="display-cat">${CATS[S.curCat].label}</div>
@@ -276,12 +276,13 @@ function calcHTML(){
       return `<button type="button" class="btn-calc ${special[k]?k:""}" aria-label="${label||caption}" onclick="${fn}">${caption}</button>`
     }).join("")}</div>
     <div class="currency-row">${[...S.activeCur,"RUB"].map(c=>`<button class="btn-currency ${CUR[c].cls}" aria-label="Добавить расход в ${c}" onclick="curClick('${c}')">${CUR[c].symbol} ${c}</button>`).join("")}</div>
-    </section>
+    </section>`}
     </div>
     <div class="calc-right">
       ${pricingHTML(t)}
-      ${S.entries.length?"":`<p class="empty-prompt">Наберите сумму и выберите валюту. Приложение запомнит курс оплаты и перейдёт к следующей статье.</p>`}`;
-  if(S.entries.length){
+      ${rows?Desk.actions():""}
+      ${rows||S.entries.length?"":`<p class="empty-prompt">Наберите сумму и выберите валюту. Приложение запомнит курс оплаты и перейдёт к следующей статье.</p>`}`;
+  if(!rows&&S.entries.length){
     h+=`<section class="entries-box">
     <div class="entries-header"><span>Расходы · ${S.entries.length}</span><span>${fmt(t)} ₽</span></div>`;
 S.entries.forEach((e,i)=>{const cm=curInfo(e.currency);
