@@ -32,7 +32,8 @@ function manualRate(c,value){
   rateRevision++;S.cbrBusy=false;S.rates[c]=value;S.rateSources??={};S.rateSources[c]="Вручную";
   S.cbrInfo=value&&!inputRate(value)?"Проверьте курс "+c:"Курс "+c+" изменён вручную";
   const label=document.getElementById("source-"+c);if(label)label.textContent=value?"Вручную":"Курс не задан";
-  renderCbrInfo();saveDraft();rTarget();rProfit();rReceipt()
+  renderCbrInfo();saveDraft();rTarget();rProfit();rReceipt();
+  if(typeof Desk!=="undefined"&&Desk.active())Desk.syncRate(c)
 }
 function sharedRate(key,loader){
   if(!ratePromises.has(key))ratePromises.set(key,loader().finally(()=>ratePromises.delete(key)));

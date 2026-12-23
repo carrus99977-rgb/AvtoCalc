@@ -1,6 +1,6 @@
 // АвтоКальк — service worker: приложение работает без интернета.
 // V — версия релиза: при каждом обновлении меняется здесь и в ?v=N в index.html.
-const V = "102";
+const V = "104";
 const CACHE = "avtokalk-v" + V;
 const FILES = [
   "./",
@@ -23,6 +23,7 @@ const FILES = [
     "js/stats.js",
     "js/offers.js",
     "js/receipt.js",
+    "js/desktop.js",
     "js/main.js"
   ].map(f => "./" + f + "?v=" + V)
 ];

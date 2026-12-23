@@ -1,7 +1,7 @@
 function statsHTML(){
 _monthsCache=null;
 const sld=scopedSold();
-let h=`<div class="group-title" id="stats-section"><h2>Итоги</h2><span>${esc(scopeFull())} · ${sld.length} продаж</span></div>`;
+let h=`<div class="group-title" id="stats-section"><h2>Итоги</h2><span>${esc(scopeFull())} · Продано ${sld.length}</span></div>`;
 if(!sld.length&&S.statScope==="all")return h+`<p class="empty-prompt">Итоги появятся после первой продажи.</p>`;
 const tp=sld.reduce((s,c)=>s+carProfit(c),0);
 const avgMargin=sld.reduce((s,c)=>{const cost=carCost(c);return s+(cost>0?(carProfit(c)/cost)*100:0)},0)/Math.max(1,sld.length);

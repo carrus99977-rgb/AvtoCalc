@@ -1,6 +1,7 @@
 // ===== РЕНДЕР И ЗАПУСК =====
 function render(){renderConfirm();renderToast();
 const app=document.getElementById("app");
+if(typeof Desk!=="undefined") Desk.layout();
 if(screenLocked()){
   app.innerHTML=`<section class="lock-panel"><h1>AvtoCalc</h1>
     <p>Финансовые данные скрыты</p>${CL.storageBlocked?esc(CL.status):cloudBoxHTML()}</section>`;
@@ -10,7 +11,7 @@ const bar=CL.user?`<div class="sync-head">
 <button id="sync-head" onclick="togglePreferences(true)">${esc(CL.status)}</button>
 <button id="copy-warning" onclick="togglePreferences(true)" ${copyAlert()?"":"hidden"}>${esc(copyAlert())}</button>
 <button onclick="lockScreen()">Заблокировать</button></div>`:"";
-app.innerHTML=bar+calcHTML()+inventoryHTML()+statsHTML();
+app.innerHTML=typeof Desk!=="undefined"&&Desk.active()?Desk.view(bar):bar+calcHTML()+inventoryHTML()+statsHTML();
 for(const el of app.querySelectorAll?.('div[onclick],span[onclick]')||[]){
   if(!el.getAttribute("onclick")||el.getAttribute("onclick").startsWith("event.stopPropagation()")||el.querySelector("input,button,select"))continue;
   el.setAttribute("role","button");el.tabIndex=0;
@@ -24,6 +25,7 @@ const t=e.target;
 if(t&&(t.tagName==="INPUT"||t.tagName==="TEXTAREA"||t.tagName==="SELECT"||t.isContentEditable))return;
 if(e.metaKey||e.ctrlKey||e.altKey)return;
 if((e.key==="Enter"||e.key===" ")&&t?.getAttribute?.("role")==="button"){e.preventDefault();t.click();return}
+if(typeof Desk!=="undefined"&&Desk.active()&&!document.getElementById("calc-display"))return;
 if(e.key>="0"&&e.key<="9"){digit(e.key);e.preventDefault()}
 else if(e.key==="."||e.key===","){digit(".");e.preventDefault()}
 else if(e.key==="Backspace"){bsp();e.preventDefault()}

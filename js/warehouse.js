@@ -176,7 +176,9 @@ car.sellRates=null;car.sellEurRate="";car.sellUsdRate="";
 addHist(car,"returned","");
 }))return;
 S.sellingCarId=null;S.sellEditMode=false;S.rateApply=null;render()})}
-function togExp(id){S.carReceipts={};S.expandedCar=S.expandedCar===id?null:id;S.sellingCarId=null;S.sellEditMode=false;S.histOpen=false;S.clientQuote=null;S.rateApply=null;S.listBuilder=null;
+function togExp(id){
+if(typeof Desk!=="undefined"&&Desk.active()&&(S.editingCarId||S.sellingCarId||S.clientQuote?.dirty)){showToast("Завершите редактирование перед закрытием карточки.");return}
+S.carReceipts={};S.expandedCar=S.expandedCar===id?null:id;S.sellingCarId=null;S.sellEditMode=false;S.histOpen=false;S.clientQuote=null;S.rateApply=null;S.listBuilder=null;
 if(S.editingCarId!==id)S.editingCarId=null;render()}
 function togHist(){S.histOpen=!S.histOpen;render()}
 
@@ -341,6 +343,7 @@ car.entries.forEach(e=>{if(e.currency!=="RUB"&&CUR[e.currency]&&!S.activeCur.inc
 S.activeCur=Object.keys(CUR).filter(k=>S.activeCur.includes(k));
 S.entries=JSON.parse(JSON.stringify(car.entries));S.display="0";S.curCat=0;S.showReceipt=false;S.sellPrice="";S.targetMarkup="";S.sellCurrency="RUB";
 S.editingEntry=null; // иначе форма правки позиции «прилипнет» к скопированной машине со старыми значениями
+if(typeof Desk!=="undefined"&&Desk.active())Desk.copied();
 saveDraft();render();window.scrollTo({top:0,behavior:"smooth"});
 // копия не связана с машиной: правки в калькуляторе её не меняют, а сохранение создаст новую — говорим прямо
 showToast("Это копия для нового расчёта. Машина «"+car.name.slice(0,40)+"» не изменится — её меняет ✏️ ПРАВКА")};
@@ -711,7 +714,7 @@ if(exp&&editing&&S.editCarEntries){
 // ===== РЕЖИМ РЕДАКТИРОВАНИЯ КУРСОВ И СУММ =====
 const bulkCurs=Object.keys(S.bulkRates);
 h+=`<div class="wh-detail" onclick="event.stopPropagation()">
-<div style="color:var(--gold);font-size:11px;font-weight:700;margin-bottom:10px;letter-spacing:1px">✏️ РЕДАКТИРОВАНИЕ МАШИНЫ</div>
+<div class="edit-columns"><div><div style="color:var(--gold);font-size:11px;font-weight:700;margin-bottom:10px;letter-spacing:1px">РЕДАКТИРОВАНИЕ МАШИНЫ</div>
 <div class="edit-fields" style="margin-bottom:10px">
 <div class="edit-field" style="flex:2"><label class="edit-lbl">НАЗВАНИЕ</label>
 <input type="text" class="edit-input" value="${esc(S.editName)}" oninput="S.editName=this.value"></div>
@@ -739,7 +742,7 @@ ${car.status==="stock"||car.status==="transit"?autopilotPriceEditor(car):""}
 <div class="edit-fields" style="margin-bottom:10px">
 <div class="edit-field"><label class="edit-lbl">КОМПЛЕКТАЦИЯ (видит клиент)</label>
 <input type="text" maxlength="80" class="edit-input" placeholder="Premium, панорама" value="${esc(S.editInfo.trim)}" oninput="S.editInfo.trim=this.value"></div></div>
-<div style="color:var(--t4);font-size:9px;margin-bottom:6px;letter-spacing:.5px">КУРСЫ ПО ФАКТУ ОПЛАТЫ:</div>`;
+</div><div><div style="color:var(--t4);font-size:9px;margin-bottom:6px;letter-spacing:.5px">КУРСЫ ПО ФАКТУ ОПЛАТЫ:</div>`;
 if(bulkCurs.length){
 h+=`<div style="color:var(--t4);font-size:9px;margin-bottom:6px;letter-spacing:.5px">ОБЩИЙ КУРС — СРАЗУ МЕНЯЕТ ВСЕ ПОЗИЦИИ ЭТОЙ ВАЛЮТЫ:</div>`;
 bulkCurs.forEach(c=>{h+=`<div class="bulk-rate-row"><div class="bulk-rate-field">
@@ -762,15 +765,15 @@ onclick="setEditEntryCur(${i},'${esc(c)}')">${curInfo(c).symbol} ${esc(c)}</div>
 ${e.currency!=="RUB"?`<div class="edit-field"><label class="edit-lbl">КУРС ₽</label>
 <input type="text" inputmode="decimal" maxlength="32" class="edit-input" data-rate-cur="${esc(e.currency)}" value="${esc(e.rate)}" oninput="updEditEntry(${i},'rate',this.value)"></div>`:""}
 </div></div>`});
-h+=`<div class="backup-btn" style="margin-bottom:10px" onclick="addEditEntry()">➕ ДОБАВИТЬ РАСХОД</div>`;
+h+=`<div class="backup-btn" style="margin-bottom:10px" onclick="addEditEntry()">➕ ДОБАВИТЬ РАСХОД</div></div></div>`;
 const editCost=totR(S.editCarEntries.map(e=>({...e,amount:money(e.amount)||0})),null);
 const editDiff=editCost-cost;
 h+=`<div class="edit-cost-preview"><span class="ecp-lbl">СЕБЕСТОИМОСТЬ</span>
 <div style="text-align:right"><div class="ecp-val" id="edit-cost-val">${fmt(editCost)} ₽</div>
 <div id="edit-cost-diff" style="font-size:9px;color:${editDiff>0?"var(--neg)":editDiff<0?"var(--pos)":"var(--t4)"}">${editDiff===0?"без изменений":(editDiff>0?"+":"")+fmt(editDiff)+" ₽ к исходной"}</div></div></div>
-<div style="display:flex;gap:8px">
-<div class="btn-action btn-green" style="flex:1;margin:0;font-size:11px;padding:11px 0" onclick="saveCarEdit('${esc(car.id)}')">✅ СОХРАНИТЬ</div>
-<div class="btn-action btn-outline" style="flex:0 0 auto;margin:0;padding:11px 16px;font-size:11px" onclick="cancelCarEdit()">✕ ОТМЕНА</div></div></div>`;
+<div class="d-save-editor" style="display:flex;gap:8px">
+<div class="btn-action btn-green" style="flex:1;margin:0;font-size:11px;padding:11px 0" onclick="saveCarEdit('${esc(car.id)}')">Сохранить</div>
+<div class="btn-action btn-outline" style="flex:0 0 auto;margin:0;padding:11px 16px;font-size:11px" onclick="cancelCarEdit()">Отмена</div></div></div>`;
 }else if(exp){
 // ===== ОБЫЧНЫЙ ПРОСМОТР =====
 const cr=carRates(car);
