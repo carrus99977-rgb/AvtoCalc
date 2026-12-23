@@ -791,6 +791,14 @@ dialog #toast{position:sticky;display:block;bottom:14px;left:0;transform:none;ma
  .sheet-head .round{min-width:44px}
 }
 
+.gate{max-width:535px;margin:auto;min-height:80svh;padding:48px 24px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.gate .brand{width:186px;margin:0 0 42px}
+.gate h1{font-size:clamp(26px,5vw,33px);font-weight:600;letter-spacing:-.045em;line-height:1.13}
+.gate p{margin:15px auto 25px;max-width:398px;color:var(--sub);font-size:16px;line-height:1.55}
+.gate .pill{display:inline-flex;text-decoration:none;min-height:50px;white-space:normal;text-align:center}
+body.rechecking #app,body.rechecking dialog,body.rechecking #toast{visibility:hidden!important}
+body.rechecking::before{position:fixed;inset:0;display:grid;place-items:center;content:'Проверяем доступ…';background:#f7f8f9;color:#5c6263}
+
 #boot{min-height:75svh;display:grid;align-content:center;justify-items:center;color:#5c6263;gap:18px;text-align:center;padding:18px}#boot button{border-radius:12px;background:#202328;color:#fff;padding:14px 20px;font-weight:550}</style>
 </head>
 <body>
@@ -861,7 +869,7 @@ const offered=()=>{
   return requested.map(id=>visible.get(id)).filter(Boolean);
 };
 if(personal)document.title='Ваша подборка · АВТОПИЛОТ';
-if(!stock.personal)window.addEventListener('hashchange',()=>location.reload());
+
 const findCar=id=>offered().find(c=>c.id===id);
 const interior=c=>!c.cabin||c.cabin==='Уточняется'?'Салон уточняется':c.cabin==='Тёмный с красной строчкой'?'Тёмный салон с красной строчкой':c.cabin+' салон';
 const carName=c=>c.model+(c.id.startsWith('d350-')?' · '+interior(c):c.trim?' '+c.trim:'');
@@ -1679,47 +1687,129 @@ function initCalcReturn(){
    event.preventDefault();
    history.back();
  });
+ return fresh?visit.code:null;
 }
-initCalcReturn();
-const endpoint='https://sqgqydgtgugwzdsvsvnc.supabase.co/functions/v1/autopilot-catalog?catalog=wKyWy34F2Z_s-mq4wyV0zWkJT9x9NG6Y';
-const pane=document.getElementById('boot');
-async function loadCatalog(){
+const ownerCode=initCalcReturn();
+const endpoint='/api/showroom';
+const application=document.getElementById('app');
+const route=/^#invite=([a-f0-9]{64})$/.exec(location.hash);
+const linkCode=route?.[1]||ownerCode;
+let ref=history.state?.apRef, contact='', initial='', ended=false, checking=false, expiry, poll;
+window.addEventListener('hashchange',()=>location.reload());
+async function request(action,code){
  const controller=new AbortController();
- const timer=setTimeout(()=>controller.abort(),15000);
+ const timer=setTimeout(()=>controller.abort(),16000);
  try{
-   const response=await fetch(endpoint,{cache:'no-store',credentials:'omit',signal:controller.signal});
-   if(!response.ok)throw Error('feed');
+   const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({action,code,ref}),cache:'no-store',credentials:'same-origin',signal:controller.signal});
+   if(!response.ok)throw Error('connection');
    const data=await response.json();
-   if(!Array.isArray(data?.stock?.cars)||!Array.isArray(data.media)||!data.media.includes('logo'))throw Error('catalog');
-   return data
+   if(/^[1-9][0-9]{7,14}$/.test(data.whatsapp))contact=data.whatsapp;
+   return data;
  }finally{clearTimeout(timer)}
 }
-async function bootShowroom(){
- let feed;
- try{feed=await loadCatalog()}catch{
-  pane.innerHTML='Не удалось загрузить автомобили. <button type="button">Попробовать ещё раз</button>';
-  pane.querySelector('button').onclick=()=>location.reload();
-  return
+const notices={
+ required:['Шоурум по приглашению','Чтобы посмотреть автомобили, запросите персональную ссылку у менеджера.'],
+ invalid:['Приглашение недоступно','Проверьте ссылку или запросите новую у менеджера.'],
+ ready:['Ваше приглашение','После входа ссылка будет работать только в этом браузере. Откройте её на устройстве, на котором хотите выбирать автомобиль.'],
+ expired:['Срок действия приглашения истёк','Чтобы снова посмотреть автомобили, запросите новое приглашение у менеджера.'],
+ revoked:['Доступ закрыт','Для повторного посещения свяжитесь с менеджером.'],
+ bound:['Ссылка уже активирована','Откройте её в том же браузере, где вы впервые вошли в шоурум, или запросите новую ссылку.'],
+ cookies:['Браузер не сохранил доступ','Разрешите файлы cookie и снова откройте приглашение в том же браузере.'],
+ offline:['Нет связи с шоурумом','Не удалось проверить приглашение. Проверьте соединение и попробуйте ещё раз.']
+};
+function gate(state){
+ const [title,detail]=notices[state]||notices.invalid;
+ const opening=state==='ready';
+ if(!opening){
+   ended=true;clearTimeout(expiry);clearInterval(poll);
+   const toast=document.getElementById('toast');
+   if(toast){toast.hidden=true;document.body.append(toast)}
+   for(const dialog of document.querySelectorAll('dialog')){
+     if(dialog.open)dialog.close();
+     dialog.replaceChildren();
+   }
  }
- const media=Object.fromEntries(feed.media.map(k=>[k,endpoint+'&asset='+encodeURIComponent(k)]));
- const initial=JSON.stringify(feed);
- mountCatalog(feed,media);
- let checking=false;
- async function update(){
-   if(checking||document.hidden)return;
-   checking=true;
-   try{
-     const next=await loadCatalog();
-     if(JSON.stringify(next)!==initial){
-       // Never keep an expired or sold card visible after a new list arrives.
-       location.reload()
-     }
-   }catch{}finally{checking=false}
+ document.body.classList.remove('hall-page','personal','rechecking');
+ document.title='АВТОПИЛОТ · Виртуальный шоурум';
+ application.innerHTML='<main class="gate"><span class="brand"><img src="/api/showroom?asset=logo" alt="АВТОПИЛОТ"></span>'+
+   '<section role="status"><h1></h1><p></p><div class="gate-actions"></div></section></main>';
+ const box=application.querySelector('section'),actions=box.querySelector('.gate-actions');
+ box.querySelector('h1').textContent=title;box.querySelector('p').textContent=detail;
+ if(opening||state==='offline'||state==='cookies'){
+   const button=document.createElement('button');
+   button.className='pill';button.textContent=opening?'Открыть шоурум':'Повторить';
+   button.onclick=()=>{button.disabled=true;button.textContent='Открываем…';if(opening)activate();else location.reload()};
+   actions.append(button);
+ }else if(contact){
+   const a=document.createElement('a');
+   a.className='pill';a.rel='noopener noreferrer';a.target='_blank';
+   a.href='https://wa.me/'+contact+'?text='+encodeURIComponent('Здравствуйте! Пришлите, пожалуйста, приглашение в шоурум АВТОПИЛОТ.');
+   a.textContent='Запросить доступ в WhatsApp';actions.append(a);
  }
- setInterval(update,60000);
- document.addEventListener('visibilitychange',update);
+ window.scrollTo(0,0);
+}
+function asset(name){
+ return endpoint+'?ref='+encodeURIComponent(ref)+'&asset='+encodeURIComponent(name);
+}
+function show(data,start){
+ if(ended)return;
+ if(data.access!=='granted'){gate(data.access);return}
+ const feed=data.feed;
+ if(!Array.isArray(feed?.stock?.cars)||!feed?.media?.includes('logo')||!data.ref)throw Error('invalid response');
+ contact=feed.stock.whatsapp;
+ clearTimeout(expiry);
+ if(data.expires){
+   const left=Date.parse(data.expires)-Date.parse(data.now)-(performance.now()-start);
+   if(!(left>0))return gate('expired');
+   expiry=setTimeout(()=>gate('expired'),left);
+ }
+ const snapshot=JSON.stringify(feed);
+ if(initial){
+   if(initial!==snapshot){
+     document.body.classList.add('rechecking');
+     history.replaceState({...history.state,apUpdating:true},'');
+     location.reload();return
+   }
+   if(!document.hidden)document.body.classList.remove('rechecking');
+   return;
+ }
+ initial=snapshot;ref=data.ref;
+ // Only a selector survives a reload. The browser credential is never in a URL.
+ history.replaceState({...history.state,apRef:ref,apUpdating:false},'',location.pathname+(location.hash==='#hall'?'#hall':''));
+ mountCatalog(feed,Object.fromEntries(feed.media.map(k=>[k,asset(k)])));
+ poll=setInterval(update,25000);
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)conceal();else update()});
+ window.addEventListener('pagehide',conceal);
+ window.addEventListener('pageshow',e=>{if(e.persisted)update()});
  window.addEventListener('online',update);
- window.addEventListener('pageshow',e=>{if(e.persisted)update()})
+ window.addEventListener('offline',()=>{if(!ended)gate('offline')});
+}
+function conceal(){if(!ended)document.body.classList.add('rechecking')}
+async function update(){
+ if(document.hidden||checking||ended)return;
+ checking=true;
+ try{const start=performance.now();show(await request('refresh'),start)}
+ catch{if(!ended)gate('offline')}finally{checking=false}
+}
+async function activate(){
+ try{const start=performance.now();show(await request('open',linkCode),start)}
+ catch{gate('offline')}
+}
+async function bootShowroom(){
+ try{
+   if(linkCode){
+     const info=await request('check',linkCode);
+     if(info.access==='known'||(ownerCode&&info.access==='ready'))return activate();
+     return gate(info.access);
+   }
+   if(ref&&(!location.hash||location.hash==='#hall')){
+     const start=performance.now();
+     return show(await request(history.state?.apUpdating?'refresh':'resume'),start);
+   }
+   const info=await request('info');
+   gate(location.hash.startsWith('#invite=')?'invalid':info.access);
+ }catch{gate('offline')}
 }
 bootShowroom();
 

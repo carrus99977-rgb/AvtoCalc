@@ -990,3 +990,24 @@ body.wide .ap-mobile,.ap-cloud:not([open]){display:none}
 .ap-cloud form .ap-options{margin-top:20px;justify-content:flex-end}
 @media(max-width:610px){.ap-unit{align-items:stretch;flex-direction:column;gap:11px}.ap-options>*{flex:1}.ap-content,.ap-top{padding:16px}.ap-actions button{flex-basis:100%}.ap-actions a{flex:1}.ap-mobile{gap:6px}.ap-mobile button,.ap-mobile a{padding-inline:7px;font-size:12px}}
 @media print{.ap-cloud,.ap-mobile{display:none!important}}
+/* Owner invitations */
+.ap-cloud [hidden]{display:none!important}
+.ap-tabs{display:flex;gap:6px;padding:4px;border-radius:14px;background:var(--card2);margin-top:18px}
+.ap-tabs button{border-color:transparent;background:transparent;flex:1;min-width:0;padding:8px 4px}
+.ap-tabs button[aria-pressed=true]{background:var(--card);border-color:var(--br)}
+#ap-generate fieldset{padding:10px 14px 16px;margin:18px 0 0;border:1px solid var(--br);border-radius:13px;min-width:0}
+#ap-generate legend{font-size:14px;padding-inline:5px}
+#ap-generate fieldset label{display:flex;align-items:center;gap:10px;margin:0;min-height:44px;font-size:14px;cursor:pointer}
+#ap-generate fieldset input{width:18px;height:18px;flex:none;margin:0;accent-color:var(--gold)}
+#ap-generate fieldset small{padding-left:28px}
+#ap-generate:not(:has(input[value=selected]:checked)) .ap-selection{display:none}
+.ap-selection{margin-top:7px;padding-top:8px;border-top:1px solid var(--br)}
+.ap-selection label{padding-block:7px}
+#ap-form-error:not(:empty){margin-top:14px;color:var(--t0)}
+.ap-created .ap-actions{margin-top:16px}
+.ap-created .ap-actions button{margin-left:0}
+.ap-content:has(#ap-generate,.ap-created)>:is(.ap-actions,.ap-tabs){display:none}
+.ap-content:has(#ap-generate,.ap-created)>#ap-note{margin-top:0}
+.ap-unit [data-ap=revoke]{flex:none}
+.ap-cloud [aria-busy=true],.ap-mobile [aria-busy=true]{opacity:.6}
+@media(max-width:410px){.ap-tabs button{font-size:13px}.ap-cloud .ap-options button{padding-inline:8px}}
