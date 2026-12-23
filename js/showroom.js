@@ -7,7 +7,19 @@ const Showroom=(()=>{
  let dialog,session,rows=[],revision=0,pending=false;
  const money=n=>n==null?"По запросу":Number(n).toLocaleString("ru-RU")+" ₽";
  const describe=r=>[r.model,r.cabin&&("салон • "+r.cabin.toLowerCase()),r.vin_end&&"…"+r.vin_end].filter(Boolean).join(" · ");
- const siteLinks=()=>`<a href="/showroom/" rel="noopener noreferrer" target="_blank">Каталог ↗</a><a href="/showroom/#hall" rel="noopener noreferrer" target="_blank">Зал ↗</a>`;
+ const siteLinks=()=>`<a href="/showroom/" onclick="Showroom.visit(event)">Каталог</a><a href="/showroom/#hall" onclick="Showroom.visit(event)">Зал</a>`;
+ function visit(event){
+   if(event.defaultPrevented||event.button>0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+   const link=event.currentTarget;
+   // Only this tab's next navigation gets a return button. Copied URLs stay public.
+   try{
+     sessionStorage.setItem("ap-visit",JSON.stringify({time:Date.now(),hash:link.hash}));
+   }catch{
+     // Storage can be blocked in private browsing. The showroom consumes this fragment.
+     event.preventDefault();
+     location.assign("/showroom/#avtocalc"+(link.hash==="#hall"?"-hall":""));
+   }
+ }
  const authenticated=()=>CL.sb&&CL.user&&CL.verified&&!screenLocked();
  function guard(){
    if(dialog?.open&&(screenLocked()||session!==CL.epoch))end()
@@ -129,5 +141,5 @@ const Showroom=(()=>{
    }
  }
  function mobile(){return `<div class="ap-mobile"><button onclick="Showroom.open()">АВТОПИЛОТ</button>${siteLinks()}</div>`}
- return {open,guard,mobile}
+ return {open,guard,mobile,visit}
 })();
