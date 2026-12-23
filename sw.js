@@ -1,6 +1,6 @@
 // АвтоКальк — service worker: приложение работает без интернета.
 // V — версия релиза: при каждом обновлении меняется здесь и в ?v=N в index.html.
-const V = "104";
+const V = "105";
 const CACHE = "avtokalk-v" + V;
 const FILES = [
   "./",
@@ -24,6 +24,7 @@ const FILES = [
     "js/offers.js",
     "js/receipt.js",
     "js/desktop.js",
+    "js/showroom.js",
     "js/main.js"
   ].map(f => "./" + f + "?v=" + V)
 ];
@@ -34,7 +35,7 @@ self.addEventListener("install", e => {
 
 self.addEventListener("activate", e => {
   e.waitUntil(
-    caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+    caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith("avtokalk-v") && k !== CACHE).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -47,7 +48,7 @@ self.addEventListener("fetch", e => {
   const u = new URL(e.request.url);
   // Cross-origin (курсы ЦБ, Supabase, CDN, шрифты) — мимо кэша: живая сеть,
   // при ошибке падают честно, не подменяются протухшим кэшем со статусом 200.
-  if (u.origin !== self.location.origin) return;
+  if (u.origin !== self.location.origin || /^\/showroom(?:\/|$)/.test(u.pathname)) return;
   // Серверные функции (/api/market) — тоже мимо кэша: офлайн курс должен
   // падать честно, а не отдаваться вчерашним со статусом 200 и свежей подписью.
   if (u.pathname.includes("/api/")) return;

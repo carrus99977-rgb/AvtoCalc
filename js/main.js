@@ -1,5 +1,5 @@
 // ===== РЕНДЕР И ЗАПУСК =====
-function render(){renderConfirm();renderToast();
+function render(){if(typeof Showroom!=="undefined")Showroom.guard();renderConfirm();renderToast();
 const app=document.getElementById("app");
 if(typeof Desk!=="undefined") Desk.layout();
 if(screenLocked()){
@@ -20,6 +20,7 @@ for(const el of app.querySelectorAll?.('div[onclick],span[onclick]')||[]){
 
 // Физическая клавиатура на десктопе для калькулятора
 window.addEventListener("keydown",e=>{
+if(document.querySelector?.("dialog.ap-cloud[open]"))return;
 if(screenLocked()||S.confirmAction)return;
 const t=e.target;
 if(t&&(t.tagName==="INPUT"||t.tagName==="TEXTAREA"||t.tagName==="SELECT"||t.isContentEditable))return;
