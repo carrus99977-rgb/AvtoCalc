@@ -753,6 +753,44 @@ dialog #toast{position:sticky;display:block;bottom:14px;left:0;transform:none;ma
  #vehicle .sheet-head,#vehicle .action-area{position:static}
 }
 
+/* Keep the iOS status area clear both at rest and while scrolling. */
+:root{
+ --ap-top:env(safe-area-inset-top,0px);
+ --ap-left:env(safe-area-inset-left,0px);
+ --ap-right:env(safe-area-inset-right,0px);
+ --ap-bottom:env(safe-area-inset-bottom,0px);
+ --ap-nav:0px;
+ scroll-padding-top:calc(var(--ap-top) + var(--ap-nav));
+}
+:root.from-calc{--ap-nav:45px}
+#showroom-top,#app{padding-inline:var(--ap-left) var(--ap-right)}
+#showroom-top{position:sticky;top:0;z-index:12;background:#fff;padding-top:var(--ap-top)}
+#app{padding-bottom:var(--ap-bottom)}
+#calc-nav{border-bottom:1px solid var(--line)}
+#calc-back{display:inline-flex;align-items:center;gap:5px;min-height:44px;font-size:14px;font-weight:550;text-decoration:none}
+#calc-back svg{width:17px;height:17px;margin-left:-3px}
+#calc-back:is(:active,:hover){color:#59636b}
+.title-row:has(.chosen-count:not([hidden])){top:calc(var(--ap-top) + var(--ap-nav))}
+/* Dialogs are in the browser's top layer, outside the page padding. */
+#lightbox{padding:var(--ap-top) var(--ap-right) 0 var(--ap-left)}
+#message, #comparison, #vehicle{
+ inset:var(--ap-top) var(--ap-right) var(--ap-bottom) var(--ap-left);
+ max-width:calc(100% - var(--ap-left) - var(--ap-right) - 24px);
+ max-height:min(92dvh, calc(100dvh - var(--ap-top) - var(--ap-bottom)));
+}
+@media(max-width:600px){
+ #vehicle,#comparison{
+   inset:0;max-width:none;max-height:100dvh;height:100dvh;
+   padding-inline:var(--ap-left) var(--ap-right);
+ }
+ #vehicle .sheet-head,#comparison .sheet-head{padding-top:calc(var(--ap-top) + 10px)}
+ #comparison{padding-bottom:var(--ap-bottom)}
+}
+@media(max-width:600px),(pointer:coarse){
+ #app .toolbar :is(.pill,.small-action,.back,.hall-filter),#app .title-row .small-action,.sheet-head .round{min-height:44px}
+ .sheet-head .round{min-width:44px}
+}
+
 #boot{min-height:75svh;display:grid;align-content:center;justify-items:center;color:#5c6263;gap:18px;text-align:center;padding:18px}#boot button{border-radius:12px;background:#202328;color:#fff;padding:14px 20px;font-weight:550}</style>
 </head>
 <body>
@@ -785,6 +823,9 @@ dialog #toast{position:sticky;display:block;bottom:14px;left:0;transform:none;ma
  <path fill="#fffcf6" d="M30 8q14-4 15 1l3 11q1 3-3 4L33 27q-4 1-5-3l-2-10q-1-5 4-6Z M26 34q9-6 15 3l14 30q4 6 13 4l22-5q12-2 13 8t-12 13l-40 2q-10 0-14-9L22 45q-3-7 4-11Z"/>
  <path d="m35 26 1 6m5-8 2 8M30 42l15 34q3 6 12 5l34-4M43 95h47m-55 6h62" /><path opacity=".5" d="m35 51 9-5m-6 12 9-5m-6 12 9-5m-6 12 10-5"/></g></symbol>
 </svg>
+<div id="showroom-top">
+  <div class="wrap" id="calc-nav" hidden><a href="/index.html" id="calc-back"><svg aria-hidden="true"><use href="#return"/></svg>В AvtoCalc</a></div>
+</div>
 <div id="app"><section id="boot" role="status">Открываем каталог…</section></div><div id="toast" role="status" hidden></div>
 <dialog id="vehicle" aria-labelledby="car-title"></dialog>
 <dialog id="lightbox" aria-label="Просмотр фотографий"></dialog>
@@ -1611,6 +1652,35 @@ const signage={mount(){
     }};
 render();
 }
+// This is navigation context only. No account, warehouse or pricing access.
+function initCalcReturn(){
+ const hash=location.hash;
+ let visit=null;
+ try{
+   const raw=sessionStorage.getItem('ap-visit');
+   sessionStorage.removeItem('ap-visit');
+   visit=JSON.parse(raw);
+ }catch{}
+ const fallback=hash==='#avtocalc'||hash==='#avtocalc-hall';
+ if(!fallback&&hash&&hash!=='#hall')return;
+ const fresh=visit?.hash===hash&&Date.now()>=visit.time&&Date.now()-visit.time<60000;
+ if(!fresh&&!fallback&&!history.state?.apReturn)return;
+ const anchor=fallback?(hash==='#avtocalc-hall'?'#hall':''):hash;
+ const back=!!(fresh||history.state?.apBack);
+ if(fresh||fallback){
+   try{history.replaceState({...history.state,apReturn:true,apBack:back},'',location.pathname+location.search+anchor)}catch{}
+ }
+ document.getElementById('calc-nav').hidden=false;
+ document.documentElement.classList.add('from-calc');
+ // Restore the previous calculator screen when this was a same-tab visit.
+ // In a window with no history the fixed same-origin link still works.
+ if(back&&history.length>1)document.getElementById('calc-back').addEventListener('click',event=>{
+   if(event.defaultPrevented||event.button>0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+   event.preventDefault();
+   history.back();
+ });
+}
+initCalcReturn();
 const endpoint='https://sqgqydgtgugwzdsvsvnc.supabase.co/functions/v1/autopilot-catalog?catalog=wKyWy34F2Z_s-mq4wyV0zWkJT9x9NG6Y';
 const pane=document.getElementById('boot');
 async function loadCatalog(){

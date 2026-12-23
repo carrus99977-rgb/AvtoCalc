@@ -28,6 +28,49 @@ const env={CL:{epoch:1,sb,user:null,verified:false},screenLocked:()=>locked,
   document:{createElement:()=>dialog,body:{append(){} }},window:{confirm:()=>answer},esc:s=>String(s||""),
   fetch:async()=>({ok:true,json:async()=>({stock:{cars:db.filter(r=>r.listed)}})})};
 vm.runInNewContext(read("js/showroom.js")+";this.ui=Showroom",env);
+// Use the actual app links and the showroom's startup code before inventory arrives.
+const navScript=html.slice(html.indexOf("function initCalcReturn()"),html.indexOf("const endpoint="));
+const navLinks=env.ui.mobile();
+assert.match(navLinks,/href="\/showroom\/"/);
+assert.match(navLinks,/href="\/showroom\/#hall"/);
+assert.doesNotMatch(navLinks,/target="_blank"/);
+assert.match(html,/<a href="\/index.html" id="calc-back">/);
+assert.match(html,/--ap-top:env\(safe-area-inset-top/);
+assert.match(html,/#showroom-top\{[^}]*padding-top:var\(--ap-top\)/);
+const tab=new Map();
+const storage={getItem:k=>tab.get(k)??null,setItem:(k,v)=>tab.set(k,v),removeItem:k=>tab.delete(k)};
+env.sessionStorage=storage;
+function enter(hash="",state=null,length=2){
+ const nav={hidden:true,addEventListener(_,fn){this.tap=fn}};
+ const location={hash,pathname:"/showroom/",search:""};
+ const history={state,length,back(){nav.wentBack=true},replaceState(s,_,url){this.state=s;nav.url=url}};
+ const document={getElementById:()=>nav,documentElement:{classList:{add(){}}}};
+ vm.runInNewContext(navScript,{history,location,document,sessionStorage:env.sessionStorage});
+ return {...nav,state:history.state,click(){nav.tap({preventDefault(){}});return nav.wentBack}};
+}
+assert(enter().hidden);
+for(const hash of ["","#hall"]){
+ env.ui.visit({currentTarget:{hash}});
+ const first=enter(hash);
+ assert(!first.hidden&&first.click());
+ assert.equal(first.url,"/showroom/"+hash);
+ assert(!enter(hash,first.state).hidden);
+ assert(enter(hash).hidden);
+ assert(enter("#pick=one",first.state).hidden);
+ assert(!enter(hash,first.state,1).tap);
+}
+env.ui.visit({currentTarget:{hash:""},metaKey:true});
+assert(enter().hidden);
+tab.set("ap-visit",JSON.stringify({time:Date.now()-90000,hash:""}));
+assert(enter().hidden);
+env.sessionStorage=null;
+env.location={assign(url){this.url=url}};
+env.ui.visit({currentTarget:{hash:"#hall"},preventDefault(){}});
+const blocked=enter(new URL(env.location.url,"https://example.test").hash);
+assert.equal(blocked.url,"/showroom/#hall");
+assert(!blocked.hidden&&!blocked.tap);
+assert(enter("#hall").hidden);
+console.log("Showroom • same-tab return, reload, guest, expired visit and blocked storage OK");
 const click=(ap,i)=>events.click({target:{closest:()=>({dataset:{ap},closest:()=>({dataset:{i}})})}});
 const wait=()=>new Promise(done=>setImmediate(done));
 (async()=>{
