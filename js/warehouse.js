@@ -445,7 +445,7 @@ let det=parts.join(" · ");if(det.length>88)det=det.slice(0,87)+"…"; // ост
 addHist(car,"edited",(det?det+" · ":"")+fmt(newCost)+" ₽"+(dCost?" ("+(dCost>0?"+":"")+fmt(dCost)+")":""));}
 }))return;
 S.editingCarId=null;S.editCarEntries=null;render();
-if(priceChanged)sendAutopilotPrice(car)}
+if(priceChanged&&!(typeof CL!=="undefined"&&CL.user&&CL.sb))sendAutopilotPrice(car)}
 function updEditEntry(i,field,val){if(!S.editCarEntries)return;S.editCarEntries[i][field]=val;
 if(field==="rate"){const e=S.editCarEntries[i];S.bulkBefore.delete(e);e.source="Вручную";syncBulkRates()}updEditCost()}
 function updEditCost(){if(!S.editCarEntries)return;
@@ -502,7 +502,7 @@ function autopilotPriceEditor(car){
  <input id="ap-price" class="edit-input" type="text" inputmode="numeric" data-money maxlength="24" aria-describedby="ap-help"
  placeholder="${S.editAutopilotClear?"По запросу":hint}" value="${esc(amountText(S.editAutopilotPrice))}"
  oninput="S.editAutopilotPrice=readAmount(this,event);S.editAutopilotClear=false">
- <div id="ap-help">Для шоурума, подборок и статусов WhatsApp. При изменении цены сохраните файл в «Загрузки» на Mac.</div>
+ <div id="ap-help">${typeof CL!=="undefined"&&CL.user?"Для связанной по VIN машины цена на витрине обновится после синхронизации.":"Для локальной передачи цены сохраните файл в «Загрузки» на Mac."}</div>
  <button type="button" onclick="setAutopilotRequest()">По запросу</button></div>`
 }
 function setAutopilotRequest(){

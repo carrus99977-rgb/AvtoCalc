@@ -47,7 +47,7 @@ function sidebar(){
  return `<aside class="d-side"><div class="d-brand">${emblem()}<span>Avto<b>Calc</b></span></div>
  <span class="d-badge">${demo()?"Демо":local()?"На этом Mac":CL.user?"Облако":"На устройстве"}</span>
  <nav aria-label="Разделы">${item('home','chart','Главная')}${item('calc','calc','Расчёт')}${item('stock','car','Автомобили')}${item('history','history','Продажи')}${item('stats','receipt','Аналитика')}
- ${local()?item('prices','stock','АВТОПИЛОТ'):""}</nav>
+ ${local()?item('prices','stock','АВТОПИЛОТ'):typeof Showroom!=="undefined"?`<button onclick="Showroom.open()">${icon("stock",19)}АВТОПИЛОТ</button>`:""}</nav>
  <div class="d-bottom"><button onclick="exportData()">${icon("save")}Сохранить копию</button>
  <button ${S.preferences?'aria-current="page"':""} onclick="togglePreferences()">${icon("settings")}Настройки</button></div></aside>`
 }

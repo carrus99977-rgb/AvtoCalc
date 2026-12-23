@@ -184,7 +184,7 @@ function headerHTML(){
     <button onclick="jumpTo('stats-section')">Итоги</button></nav>
     <button class="prefs" aria-label="Настройки и резервные копии" title="Настройки" onclick="togglePreferences()">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 7h6m4 0h8M3 17h10m4 0h4"/><circle cx="11" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg></button>
-  </header>`
+  </header>${typeof Showroom!=="undefined"?Showroom.mobile():""}`
 }
 function ratePanel(){
   const sources=[["market","Рынок","fetchMarket"],["cbr","ЦБ РФ","fetchCbr"],["usdt","USDT","fetchUsdt"]];
